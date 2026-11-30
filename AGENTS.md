@@ -32,6 +32,14 @@ This project is mcp server for mapflow.ai api
 - Prefer `McpServer` from `@modelcontextprotocol/sdk/server/mcp.js` instead of the deprecated `Server` import.
 - Write a callback that assigns with a block body (`(m) => { m.x = 1; }`), not as an expression (`(m) => (m.x = 1)`), to satisfy `noAssignInExpressions`.
 
+## Keeping MCP OAuth settings current
+
+- When changing OAuth discovery, dynamic client registration (DCR), token exchange, or realm settings, compare the affected environment with [the expected staging and duty settings](ops/keycloak/baseline.json). Use the environment's own issuer, resource URL and realm. Update the reference in the same change when a configuration change is intentional.
+- Inspect the public protected-resource and authorization-server discovery documents. Check the issuer, registration endpoint, advertised scopes, PKCE S256 and public client authentication method `none`. Use the Keycloak admin console or read-only Admin REST requests for settings that discovery does not expose.
+- In the realm, check that `mapflow:mcp` is Optional for newly registered clients. Compare the anonymous registration policies (allowed scopes and callback hosts), the audience mappers on the shared scope, and the confidential exchange client's dedicated API audience and Standard Token Exchange V2 setting. Resolve the environment and client placeholders in the reference before comparing mapper values.
+- For DCR changes, exercise a fresh registration both with explicit scopes and with the scope field omitted. After a login or exchange change, connect a fresh Codex CLI or Claude Code session using the environment's MCP URL, sign in, and call `get-limits`. For refresh changes, also check reauthorization with an expired test session.
+- Record the environment, verification date, client and outcome in the change or QA task. Identify any settings or flows that still need verification. Keep tokens, client secrets and full realm exports out of the record.
+
 ## Logging
 
 1. Use a logging library that writes to stderr or files

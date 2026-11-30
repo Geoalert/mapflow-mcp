@@ -1,7 +1,6 @@
 # OAuth on duty
 
-For Keycloak 26 Standard Token Exchange V2 and the current staging/duty configuration, use the [versioned baseline and drift check](../ops/keycloak/README.md). The Keycloak 20 setup below describes the former duty configuration.
-
+For Keycloak 26 Standard Token Exchange V2 on staging and duty, see the [expected settings](../ops/keycloak/baseline.json) and [manual verification steps](../AGENTS.md#keeping-mcp-oauth-settings-current). The Keycloak 20 setup below describes the former duty configuration.
 
 The server supports two separate routes:
 
