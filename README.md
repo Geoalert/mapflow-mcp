@@ -424,6 +424,9 @@ MIT
 
 ### OAuth (Keycloak)
 
+[Check the Keycloak baseline for staging or duty](ops/keycloak/README.md).
+
+
 The optional `/mcp/oauth` endpoint supports Authorization Code + PKCE through
 Keycloak, JWT verification and user token exchange to the Mapflow API. The
 existing `/mcp` API-token endpoint and stdio mode are retained.

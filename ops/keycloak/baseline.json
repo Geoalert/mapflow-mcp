@@ -1,0 +1,75 @@
+{
+	"environments": {
+		"staging": {
+			"realm": "mapflow-staging",
+			"server": "https://auth-staging.mapflow.ai/auth",
+			"resource": "https://mapflow-mcp-staging.mapflow.ai/mcp/oauth"
+		},
+		"duty": {
+			"realm": "mapflow-duty",
+			"server": "https://auth-duty.mapflow.ai/auth",
+			"resource": "https://mapflow-mcp-duty.mapflow.ai/mcp/oauth"
+		}
+	},
+	"exchangeClient": {
+		"clientId": "mapflow-mcp-test",
+		"apiAudience": "mapflow",
+		"settings": {
+			"protocol": "openid-connect",
+			"enabled": true,
+			"publicClient": false,
+			"clientAuthenticatorType": "client-secret",
+			"standardFlowEnabled": true,
+			"implicitFlowEnabled": false,
+			"directAccessGrantsEnabled": false,
+			"serviceAccountsEnabled": false
+		},
+		"attributes": {
+			"pkce.code.challenge.method": "S256",
+			"standard.token.exchange.enabled": "true"
+		},
+		"requiredDefaultScopes": ["email", "mapflow_permissions", "mapflow:mcp"]
+	},
+	"scope": {
+		"name": "mapflow:mcp",
+		"protocol": "openid-connect",
+		"include.in.token.scope": "true",
+		"realmAssignment": "Optional"
+	},
+	"newClientScopes": {
+		"default": ["email"],
+		"optional": ["offline_access", "mapflow:mcp"]
+	},
+	"audiences": {
+		"shared": ["$resource", "$exchangeClient"],
+		"dedicatedRequired": ["$apiAudience"],
+		"flags": {
+			"access.token.claim": "true",
+			"id.token.claim": "false",
+			"lightweight.claim": "false",
+			"introspection.token.claim": "true"
+		}
+	},
+	"anonymousPolicies": {
+		"trusted-hosts": {
+			"trusted-hosts": ["127.0.0.1", "chatgpt.com", "claude.ai", "localhost"],
+			"client-uris-must-match": ["true"],
+			"host-sending-registration-request-must-match": ["false"]
+		},
+		"allowed-client-templates": {
+			"allowed-client-scopes": ["mapflow:mcp", "openid"],
+			"allow-default-scopes": ["true"]
+		},
+		"max-clients": { "max-clients": ["200"] },
+		"consent-required": {},
+		"scope": {},
+		"allowed-protocol-mappers": {}
+	},
+	"discovery": {
+		"authorizationScopes": ["openid", "email", "offline_access", "mapflow:mcp"],
+		"resourceScopes": ["email", "offline_access", "mapflow:mcp"],
+		"grantTypes": ["authorization_code", "refresh_token"],
+		"tokenAuthMethods": ["none", "client_secret_basic", "client_secret_post"],
+		"pkce": ["S256"]
+	}
+}
