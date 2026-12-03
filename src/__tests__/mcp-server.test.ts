@@ -166,6 +166,7 @@ test("tools/list exposes base tools with accurate write annotations", async () =
 	expect(tools.map((t) => t.name).sort()).toEqual(
 		[
 			...calls.map((c) => c[0]),
+			"get-image",
 			"get-processing-aois",
 			"update-processing",
 			"delete-processing",
@@ -1382,4 +1383,62 @@ test("processing AOIs support paged exact contours, cached summaries and empty r
 		total: 0,
 		hasNext: false,
 	});
+});
+
+test("get-image reads one My Imagery record and exposes a reusable footprint", async () => {
+	const mosaicId = "ff0e8400-e29b-41d4-a716-446655440000";
+	const row = {
+		id,
+		mosaic_id: mosaicId,
+		filename: "scene.tif",
+		file_size: 300,
+		uploaded_at: "2026-12-03T09:00:00Z",
+		state: "READY",
+		image_url: "internal",
+		meta_data: { private: "hidden" },
+	};
+	for (const footprint of [geometry, JSON.stringify(geometry)]) {
+		responseOverride = () => Response.json({ ...row, footprint });
+		const result = await client.callTool({
+			name: "get-image",
+			arguments: { imageId: id },
+		});
+		expect(result.structuredContent).toMatchObject({
+			id,
+			mosaic_id: mosaicId,
+			filename: row.filename,
+		});
+		const parsed = z
+			.object({ geometrySummary: z.object({ geometryId: z.uuid() }) })
+			.parse(result.structuredContent);
+		expect(result.structuredContent).not.toHaveProperty("image_url");
+		expect(result.structuredContent).not.toHaveProperty("meta_data");
+		expect(result.structuredContent).not.toHaveProperty("geometry");
+		expect(
+			(
+				await client.callTool({
+					name: "buffer-aoi",
+					arguments: {
+						geometryId: parsed.geometrySummary.geometryId,
+						distanceMeters: 5,
+					},
+				})
+			).isError,
+		).not.toBe(true);
+	}
+	expect(requests.map((r) => r.url.pathname)).toEqual(
+		Array(2).fill(`/rest/rasters/image/${id}`),
+	);
+	responseOverride = () =>
+		Response.json({ ...row, id: mosaicId, footprint: geometry });
+	expect(
+		(await client.callTool({ name: "get-image", arguments: { imageId: id } }))
+			.isError,
+	).toBe(true);
+	responseOverride = () => new Response(null, { status: 403 });
+	expect(
+		(await client.callTool({ name: "get-image", arguments: { imageId: id } }))
+			.isError,
+	).toBe(true);
+	expect(requests).toHaveLength(4);
 });

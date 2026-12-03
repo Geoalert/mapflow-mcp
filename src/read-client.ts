@@ -98,6 +98,18 @@ export function createReadClient(http: ApiTransport) {
 				hasNext: data.has_next,
 			};
 		},
+		async getImage(imageId: string) {
+			const data = await http.requestJson(
+				`/rest/rasters/image/${z.uuid().parse(imageId)}`,
+				api.imageryFileSchema,
+			);
+			if (data.id.toLowerCase() !== imageId.toLowerCase())
+				throw new ApiError(
+					"Mapflow returned a different image.",
+					"INVALID_RESPONSE",
+				);
+			return data;
+		},
 		async getMosaic(mosaicId: string) {
 			const { footprint, ...mosaic } = await http.requestJson(
 				`/rest/rasters/mosaic/${mosaicId}`,

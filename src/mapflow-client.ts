@@ -123,7 +123,7 @@ export function createMapflowClient(token: ApiCredentials) {
 				projectId,
 				params: buildParams(source, req.inferenceParams),
 				blocks: req.blocks,
-				meta: req.meta,
+				meta: { ...req.meta, "source-app": "mcp" },
 			});
 			cache = null;
 			return { ...result, warnings };

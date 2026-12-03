@@ -65,6 +65,7 @@ for (const source of [
 			(c) => c.path === "/rest/processing/cost/details/v2",
 		)?.body;
 		const start = calls.find((c) => c.path === "/rest/processings/v2")?.body;
+		expect(start?.meta).toEqual({ "source-app": "mcp" });
 		expect(cost?.geometry).toEqual(start?.geometry);
 		expect(cost?.blocks).toEqual(start?.blocks);
 		if (source.type === "myImagery") {
@@ -361,3 +362,14 @@ for (const malformed of ["not json", JSON.stringify({ accepted: true })])
 			1,
 		);
 	});
+
+test("MCP launch preserves custom metadata and owns its source-app marker", async () => {
+	await createMapflowClient("token").createProcessing({
+		...config,
+		source: { type: "provider", name: "Mapbox" },
+		meta: { "source-app": "other", campaign: "demo" },
+	});
+	expect(
+		calls.find((c) => c.path === "/rest/processings/v2")?.body.meta,
+	).toEqual({ "source-app": "mcp", campaign: "demo" });
+});
