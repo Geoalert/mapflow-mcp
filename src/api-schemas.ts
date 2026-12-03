@@ -59,6 +59,26 @@ export const mosaicSchema = z.object({
 	sizeInBytes: count,
 	status_summary: statusSummarySchema,
 });
+export const mosaicMetadataSchema = mosaicSchema.pick({
+	id: true,
+	name: true,
+	tags: true,
+});
+export const processingMetadataSchema = processingSchema
+	.pick({ id: true, status: true })
+	.extend({
+		name: z.string(),
+		description: z.string().nullish(),
+	})
+	.strip();
+export const processingAoiSchema = z.object({
+	id: z.uuid(),
+	name: z.string().nullish(),
+	area: count,
+	status: z.string(),
+	percentCompleted: count,
+	geometry: z.unknown(),
+});
 export const mosaicSummarySchema = mosaicSchema.omit({
 	footprint: true,
 	rasterLayer: true,

@@ -166,6 +166,11 @@ test("tools/list exposes base tools with accurate write annotations", async () =
 	expect(tools.map((t) => t.name).sort()).toEqual(
 		[
 			...calls.map((c) => c[0]),
+			"get-processing-aois",
+			"update-processing",
+			"delete-processing",
+			"update-mosaic",
+			"delete-mosaic",
 			"update-project",
 			"delete-project",
 			"upload-image",
@@ -180,6 +185,10 @@ test("tools/list exposes base tools with accurate write annotations", async () =
 			"upload-image",
 			"start-processing",
 			"create-project",
+			"update-processing",
+			"delete-processing",
+			"update-mosaic",
+			"delete-mosaic",
 			"update-project",
 			"delete-project",
 		].includes(t.name);
@@ -188,7 +197,15 @@ test("tools/list exposes base tools with accurate write annotations", async () =
 			!["upload-image", "start-processing", "create-project"].includes(t.name),
 		);
 		expect(t.annotations?.destructiveHint).toBe(
-			["start-processing", "update-project", "delete-project"].includes(t.name),
+			[
+				"start-processing",
+				"update-processing",
+				"delete-processing",
+				"update-mosaic",
+				"delete-mosaic",
+				"update-project",
+				"delete-project",
+			].includes(t.name),
 		);
 	}
 });
@@ -1195,5 +1212,174 @@ test("large GeoJSON needs an explicit budget and returns a warning without trunc
 	});
 	expect(allowed.structuredContent).toMatchObject({
 		warnings: [expect.stringContaining("Large GeoJSON")],
+	});
+});
+
+test("partial mosaic edits preserve omitted fields and support clearing tags", async () => {
+	const current = { id, name: "original", tags: ["retained"] };
+	responseOverride = () =>
+		Response.json(
+			requests.at(-1)?.method === "PUT"
+				? { id, ...(requests.at(-1)?.body as object) }
+				: current,
+		);
+	for (const [edit, expected] of [
+		[{ name: "new" }, { name: "new", tags: ["retained"] }],
+		[{ tags: [] }, { name: "original", tags: [] }],
+		[
+			{ name: "both", tags: ["x"] },
+			{ name: "both", tags: ["x"] },
+		],
+	] as const) {
+		requests.length = 0;
+		const result = await client.callTool({
+			name: "update-mosaic",
+			arguments: { mosaicId: id, ...edit },
+		});
+		expect(result.structuredContent).toEqual({ id, ...expected });
+		expect(requests.map((r) => r.method)).toEqual(
+			"name" in edit && "tags" in edit ? ["PUT"] : ["GET", "PUT"],
+		);
+		expect(requests.at(-1)?.url.pathname).toBe(`/rest/rasters/mosaic/${id}`);
+		expect(requests.at(-1)?.body).toEqual(expected);
+	}
+});
+
+test("processing update sends only selected metadata", async () => {
+	for (const edit of [{ name: "renamed" }, { description: "" }]) {
+		responseOverride = () =>
+			Response.json({
+				id,
+				name: "original",
+				description: "old",
+				status: "OK",
+				...edit,
+				vectorLayer: { url: "internal" },
+			});
+		const result = await client.callTool({
+			name: "update-processing",
+			arguments: { processingId: id, ...edit },
+		});
+		expect(result.structuredContent).toEqual({
+			id,
+			name: "original",
+			description: "old",
+			status: "OK",
+			...edit,
+		});
+		expect(requests.at(-1)?.body).toEqual(edit);
+		expect(requests.at(-1)?.method).toBe("PUT");
+		expect(requests.at(-1)?.url.pathname).toBe(`/rest/processings/${id}`);
+	}
+});
+
+test("updates reject empty edits, forbidden reads and inconsistent acknowledgements", async () => {
+	for (const [name, args] of [
+		["update-processing", { processingId: id }],
+		["update-mosaic", { mosaicId: id }],
+	] as const) {
+		expect((await client.callTool({ name, arguments: args })).isError).toBe(
+			true,
+		);
+	}
+	expect(requests).toHaveLength(0);
+	responseOverride = () => new Response(null, { status: 403 });
+	expect(
+		(
+			await client.callTool({
+				name: "update-mosaic",
+				arguments: { mosaicId: id, name: "new" },
+			})
+		).isError,
+	).toBe(true);
+	expect(requests.map((r) => r.method)).toEqual(["GET"]);
+	responseOverride = () =>
+		Response.json({ id, name: "unchanged", status: "OK" });
+	const mismatch = await client.callTool({
+		name: "update-processing",
+		arguments: { processingId: id, name: "new" },
+	});
+	expect(mismatch.isError).toBe(true);
+	expect(JSON.stringify(mismatch.content)).toContain("outcome is unknown");
+});
+
+for (const [name, args, path, ack] of [
+	[
+		"delete-mosaic",
+		{ mosaicId: id },
+		`/rest/rasters/mosaic/${id}`,
+		{ message: "Files deleted" },
+	],
+	["delete-processing", { processingId: id }, `/rest/processings/${id}`, "OK"],
+] as const) {
+	test(`${name} validates the acknowledgement and never repeats an uncertain delete`, async () => {
+		responseOverride = () => Response.json(ack);
+		expect(
+			(await client.callTool({ name, arguments: args })).structuredContent,
+		).toEqual({ ...args, archived: true });
+		expect(requests[0]?.url.pathname).toBe(path);
+		responseOverride = () => Response.json({ message: "unexpected" });
+		const uncertain = await client.callTool({ name, arguments: args });
+		expect(uncertain.isError).toBe(true);
+		expect(JSON.stringify(uncertain.content)).toContain("outcome is unknown");
+		expect(requests.map((r) => r.method)).toEqual(["DELETE", "DELETE"]);
+	});
+}
+
+test("processing AOIs support paged exact contours, cached summaries and empty results", async () => {
+	const secondId = "ff0e8400-e29b-41d4-a716-446655440000";
+	const aoi = {
+		id,
+		name: null,
+		geometry,
+		area: 30,
+		status: "OK",
+		percentCompleted: 100,
+	};
+	responseOverride = () => Response.json([{ ...aoi, id: secondId }, aoi]);
+	const page = async (args: Record<string, unknown>) =>
+		(
+			await client.callTool({
+				name: "get-processing-aois",
+				arguments: { processingId: id, limit: 1, ...args },
+			})
+		).structuredContent;
+	const first = await page({});
+	expect(first).toMatchObject({
+		total: 2,
+		count: 1,
+		hasNext: true,
+		items: [{ id }],
+	});
+	expect(requests[0]?.url.pathname).toBe(`/rest/processings/${id}/aois`);
+	const {
+		items: [item],
+	} = z
+		.object({
+			items: z.tuple([
+				z
+					.object({ geometrySummary: z.object({ geometryId: z.uuid() }) })
+					.passthrough(),
+			]),
+		})
+		.parse(first);
+	expect(item).not.toHaveProperty("geometry");
+	const reused = await client.callTool({
+		name: "buffer-aoi",
+		arguments: {
+			geometryId: item.geometrySummary.geometryId,
+			distanceMeters: 10,
+		},
+	});
+	expect(reused.isError).not.toBe(true);
+	expect(
+		await page({ offset: 1, geometryMode: "full", maxOutputBytes: 32768 }),
+	).toMatchObject({ hasNext: false, items: [{ id: secondId, geometry }] });
+	responseOverride = () => Response.json([]);
+	expect(await page({})).toMatchObject({
+		items: [],
+		count: 0,
+		total: 0,
+		hasNext: false,
 	});
 });

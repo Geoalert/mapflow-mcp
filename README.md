@@ -110,7 +110,7 @@ MAPFLOW_TOKEN=your_token bun run src/server.ts
 
 ## Tools
 
-The base server exposes 24 tools, including the card-only upload refresh. Parameters and REST mappings are documented in
+The base server exposes 29 tools, including the card-only upload refresh. Parameters and REST mappings are documented in
 [the tool contract specification](docs/tool-contracts.md).
 
 | Tool | Description |
@@ -124,6 +124,11 @@ The base server exposes 24 tools, including the card-only upload refresh. Parame
 | `update-project` | Change only the supplied project name/description |
 | `delete-project` | Archive a non-default project and its contents; cancel running workflows |
 | `list-mosaics` | Paginated My Imagery search |
+| `update-mosaic` | Change the mosaic name or replace its tags (an empty array clears them) |
+| `delete-mosaic` | Archive a mosaic and its images; stored files are cleaned up asynchronously |
+| `update-processing` | Change the processing name or description |
+| `delete-processing` | Archive a processing and cancel its active workflows |
+| `get-processing-aois` | Page through AOI metadata and reusable geometry IDs; request simplified or full contours |
 | `upload-image` | Upload a GeoTIFF to a new or existing My Imagery mosaic |
 | `image-status` | Follow a My Imagery upload until its image is ready |
 | `upload-refresh` | Renew upload credentials from the upload card |

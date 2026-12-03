@@ -9,10 +9,13 @@ import type {
 } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod";
 import * as api from "./api-schemas.js";
-import { bufferGeometry, geometryDetails } from "./geometry.js";
+import { aoiSchema, bufferGeometry, geometryDetails } from "./geometry.js";
 import { GeometryCache, geometryOwner } from "./geometry-cache.js";
 import {
 	createGeometryOutput,
+	geometryOutputFields,
+	geometrySummarySchema,
+	outputNoticeFields,
 	splitGeometryOutput,
 } from "./geometry-output.js";
 import * as presentation from "./geometry-presentation.js";
@@ -276,6 +279,82 @@ export function createServer(
 					resultMeta: { [RESULT_META]: { tool: "list-mosaics" } },
 				}
 			: undefined,
+	);
+	register(
+		"update-mosaic",
+		"Change a My Imagery mosaic name and/or replace its tags. Use [] to clear tags. Partial edits read the other field before updating; avoid concurrent edits to the same mosaic.",
+		input.updateMosaicSchema,
+		api.mosaicMetadataSchema,
+		(a, e) => client(e).updateMosaic(a),
+		"update",
+	);
+	register(
+		"delete-mosaic",
+		"Archive a My Imagery mosaic and all its images. The files are subsequently removed from storage. Check list-mosaics before retrying an uncertain deletion.",
+		input.getMosaicSchema,
+		z.object({ mosaicId: z.uuid(), archived: z.literal(true) }),
+		(a, e) => client(e).deleteMosaic(a),
+		"delete",
+	);
+	register(
+		"update-processing",
+		"Change the name and/or description of a processing. Omitted fields are preserved.",
+		input.updateProcessingSchema,
+		api.processingMetadataSchema,
+		(a, e) => client(e).updateProcessing(a),
+		"update",
+	);
+	register(
+		"delete-processing",
+		"Archive a processing and cancel its running workflows. Check list-processings before retrying an uncertain deletion.",
+		input.processingIdSchema,
+		z.object({ processingId: z.uuid(), archived: z.literal(true) }),
+		(a, e) => client(e).deleteProcessing(a),
+		"delete",
+	);
+	register(
+		"get-processing-aois",
+		"List a processing's areas of interest, ordered by AOI ID. Each valid polygon has a reusable geometryId. Use limit and offset for additional pages. Full coordinates require geometryMode=full and maxOutputBytes.",
+		input.processingIdSchema.extend({
+			...input.pagination,
+			...geometryOutputFields,
+		}),
+		api
+			.pageOutputSchema(
+				api.processingAoiSchema.extend({
+					geometry: aoiSchema.optional(),
+					geometrySummary: geometrySummarySchema.nullable(),
+				}),
+			)
+			.extend(outputNoticeFields),
+		async (a, e) => {
+			const {
+				input: { processingId, limit, offset },
+				options,
+			} = splitGeometryOutput(a);
+			const presenter = createGeometryOutput(geometryCache, owner(e), options);
+			const aois = await client(e).getProcessingAois(processingId);
+			aois.sort((first, second) => first.id.localeCompare(second.id));
+			const items = aois
+				.slice(offset, offset + limit)
+				.map(({ geometry, ...metadata }) => {
+					const contour = presenter.present(geometry);
+					const item = {
+						...metadata,
+						geometrySummary: contour?.summary ?? null,
+					};
+					presenter.attach(item, "geometry", contour);
+					return item;
+				});
+			return presenter.finish({
+				items,
+				total: aois.length,
+				count: items.length,
+				limit,
+				offset,
+				hasNext: offset + items.length < aois.length,
+			});
+		},
 	);
 	register(
 		"get-mosaic",
