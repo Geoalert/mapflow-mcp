@@ -110,7 +110,7 @@ MAPFLOW_TOKEN=your_token bun run src/server.ts
 
 ## Tools
 
-The base server exposes 29 tools, including the card-only upload refresh. Parameters and REST mappings are documented in
+The base server exposes 30 tools, including the card-only upload refresh. Parameters and REST mappings are documented in
 [the tool contract specification](docs/tool-contracts.md).
 
 | Tool | Description |
@@ -124,6 +124,7 @@ The base server exposes 29 tools, including the card-only upload refresh. Parame
 | `update-project` | Change only the supplied project name/description |
 | `delete-project` | Archive a non-default project and its contents; cancel running workflows |
 | `list-mosaics` | Paginated My Imagery search |
+| `get-image` | Look up one uploaded My Imagery image by UUID, including its mosaic ID and footprint |
 | `update-mosaic` | Change the mosaic name or replace its tags (an empty array clears them) |
 | `delete-mosaic` | Archive a mosaic and its images; stored files are cleaned up asynchronously |
 | `update-processing` | Change the processing name or description |
@@ -245,6 +246,8 @@ There is no server cache or expiry. Downloads exceeding the requested limit fail
 without partial GeoJSON. Downloads exceeding 5 MiB are cancelled;
 larger results must be downloaded in Mapflow. Requires backend result endpoints
 with actor/AOI authorization (verified in duty backend `a5b00a4d`).
+
+Processings started through MCP carry `meta["source-app"] = "mcp"`. Other caller-supplied metadata is preserved.
 
 Both cost and launch accept a `source`:
 

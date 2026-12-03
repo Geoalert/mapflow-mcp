@@ -49,6 +49,16 @@ export const statusSummarySchema = z.object({
 	failed: count,
 	loading: count.default(0),
 });
+export const imageryFileSchema = z.object({
+	id: z.uuid(),
+	mosaic_id: z.uuid(),
+	filename: z.string(),
+	file_size: count,
+	uploaded_at: z.string(),
+	state: z.string().nullish(),
+	gsd: z.number().nullish(),
+	footprint: z.unknown(),
+});
 export const mosaicSchema = z.object({
 	id: z.uuid(),
 	name: z.string(),

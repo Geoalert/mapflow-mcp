@@ -9,7 +9,12 @@ import type {
 } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod";
 import * as api from "./api-schemas.js";
-import { aoiSchema, bufferGeometry, geometryDetails } from "./geometry.js";
+import {
+	aoiSchema,
+	bufferGeometry,
+	geometryDetails,
+	parseFootprint,
+} from "./geometry.js";
 import { GeometryCache, geometryOwner } from "./geometry-cache.js";
 import {
 	createGeometryOutput,
@@ -354,6 +359,29 @@ export function createServer(
 				offset,
 				hasNext: offset + items.length < aois.length,
 			});
+		},
+	);
+	register(
+		"get-image",
+		"Look up one uploaded My Imagery image by UUID. Returns its mosaic ID, file metadata and footprint summary. Use the imageId as a myImagery source and geometrySummary.geometryId as the AOI for cost or processing.",
+		z.strictObject({ imageId: z.uuid(), ...geometryOutputFields }),
+		api.imageryFileSchema.omit({ footprint: true }).extend({
+			geometry: aoiSchema.optional(),
+			geometrySummary: geometrySummarySchema.nullable(),
+			...outputNoticeFields,
+		}),
+		async (a, e) => {
+			const { options } = splitGeometryOutput(a);
+			const { footprint, ...metadata } = await client(e).getImage(a.imageId);
+			const presenter = createGeometryOutput(geometryCache, owner(e), options);
+			const geometry =
+				typeof footprint === "string"
+					? parseFootprint(footprint).geometry
+					: footprint;
+			const contour = presenter.present(geometry);
+			const result = { ...metadata, geometrySummary: contour?.summary ?? null };
+			presenter.attach(result, "geometry", contour);
+			return presenter.finish(result);
 		},
 	);
 	register(
