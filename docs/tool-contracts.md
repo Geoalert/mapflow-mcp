@@ -233,6 +233,17 @@ Project содержит `id`, `name`, `description`, `isDefault`, `created`, `u
 - `delete-project`: `{projectId: UUID}`. Сначала читается проект, проверяются ID и обязательный `isDefault`; default-проект отклоняется до DELETE. `DELETE /rest/projects/{id}` должен подтвердить успех JSON-строкой `"OK"`. Результат: `{projectId, name, archived: true}`. Backend проверяет права владельца, архивирует проект/обработки/шаблоны и отменяет running workflows.
 - Оба tools имеют `readOnlyHint=false`, `destructiveHint=true`, `idempotentHint=true` (повтор не создаёт сущности; повторное удаление может вернуть 404). Неизвестный результат PUT/DELETE при timeout, HTTP 5xx или неверном ответе не считается успехом и не повторяется автоматически. Проверки выполняются существующим транспортом; отдельной реализации авторизации нет.
 
+### Управление мозаиками, обработками и получение AOI
+
+| MCP | Запрос Mapflow | Поведение |
+|---|---|---|
+| `update-mosaic` | `PUT /rest/rasters/mosaic/{id}` | Data Catalog требует имя и полный список тегов. Для частичной правки MCP предварительно читает второе поле через GET. Между чтением и записью возможна конкурентная правка. Пустой список очищает теги. |
+| `delete-mosaic` | `DELETE /rest/rasters/mosaic/{id}` | Архивирует мозаику и снимки. Хранилище очищается асинхронно. |
+| `update-processing` | `PUT /rest/processings/{id}` | Передаёт только указанные имя и описание. |
+| `delete-processing` | `DELETE /rest/processings/{id}` | Архивирует обработку и отменяет активные workflows. |
+| `get-processing-aois` | `GET /rest/processings/{id}/aois` | Backend отдаёт весь список. MCP сортирует по ID, применяет limit/offset и возвращает geometryId для каждого валидного контура на странице. |
+
+
 Контракты сверены с `ProjectResource`, `ProjectService`, `ProjectRepo`, `ProjectValidations`, `ProcessingService.archiveProcessingsUnsafe` и маршрутом `processing-card` веб-клиента.
 
 ### Lab-модели

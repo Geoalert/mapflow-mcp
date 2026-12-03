@@ -16,6 +16,12 @@ function unknownWriteOutcome(path: string, init?: RequestInit) {
 		if (init?.method === "DELETE")
 			return "Project deletion outcome is unknown. Check get-project/list-projects before retrying; do not assume the project is still active.";
 	}
+	if (init?.method === "PUT" || init?.method === "DELETE") {
+		if (/^\/rest\/rasters\/mosaic\/[^/]+$/.test(path))
+			return "Mosaic write outcome is unknown. Check get-mosaic or list-mosaics before retrying.";
+		if (/^\/rest\/processings\/[^/]+$/.test(path))
+			return "Processing write outcome is unknown. Check get-processing or list-processings before retrying.";
+	}
 	if (init?.method !== "POST") return undefined;
 	if (path.startsWith("/rest/rasters/mosaic/"))
 		return "Image upload outcome is unknown. Check My Imagery before retrying.";

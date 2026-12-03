@@ -178,11 +178,32 @@ export const listMosaicsSchema = z.strictObject({
 	sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 export const getMosaicSchema = z.strictObject({ mosaicId: z.uuid() });
+export const updateMosaicSchema = getMosaicSchema
+	.extend({
+		name: text.optional(),
+		tags: z
+			.array(text)
+			.optional()
+			.describe("Replace all tags; an empty array clears them."),
+	})
+	.refine(
+		(v) => v.name !== undefined || v.tags !== undefined,
+		"Provide name or tags",
+	);
 export const getMosaicStatusSchema = z.strictObject({
 	mosaicId: z.uuid(),
 	includeImages: z.boolean().default(false),
 });
 export const processingIdSchema = z.strictObject({ processingId: z.uuid() });
+export const updateProcessingSchema = processingIdSchema
+	.extend({
+		name: text.max(128).optional(),
+		description: z.string().optional(),
+	})
+	.refine(
+		(v) => v.name !== undefined || v.description !== undefined,
+		"Provide name or description",
+	);
 export const listProcessingsSchema = z
 	.strictObject({
 		...pagination,

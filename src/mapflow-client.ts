@@ -11,6 +11,7 @@ import {
 	createProcessingRequestSchema,
 	createProjectSchema,
 } from "./inputs.js";
+import { createManagementClient } from "./management-client.js";
 import { createModelCatalog } from "./model-catalog.js";
 import {
 	getProcessingResult,
@@ -71,6 +72,7 @@ export function createMapflowClient(token: ApiCredentials) {
 	return {
 		...http,
 		...reads,
+		...createManagementClient(http),
 		...createProjectClient(http),
 		getProcessingResult(args: z.input<typeof resultRequestSchema>) {
 			return getProcessingResult(http, args);
