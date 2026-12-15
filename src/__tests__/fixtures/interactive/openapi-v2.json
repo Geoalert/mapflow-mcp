@@ -72,6 +72,18 @@
        }
       ],
       "title": "Processing"
+     },
+     "confirmPrice": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Confirmprice"
      }
     },
     "additionalProperties": false,

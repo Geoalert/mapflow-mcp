@@ -245,6 +245,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.describe(
 						"A Mapflow processing's id: a session over its mosaic and area, to polish its result (with aoi, a part of it)",
 					),
+				confirmPrice: z
+					.number()
+					.int()
+					.min(1)
+					.optional()
+					.describe(
+						"When add-image returns confirm_required: true, tell the user the credit price and wait for explicit confirmation before calling add-image again with confirmPrice set to price_credits.",
+					),
 			},
 		},
 		{

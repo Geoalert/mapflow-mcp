@@ -225,6 +225,45 @@ test("a tool calls its route as the user and answers as the model reads it", asy
 	});
 });
 
+test("add-image confirms its credit price and validates confirmPrice", async () => {
+	answer = () =>
+		envelope({
+			confirm_required: true,
+			next: {
+				step: "add-image-confirm",
+				priceCredits: 12,
+				balance: 40,
+				enoughCredits: true,
+			},
+		});
+	const c = await connect();
+	const confirmed = await c.callTool({
+		name: "add-image",
+		arguments: { mosaic: "m1", aoi: [1, 2, 3, 4], confirmPrice: 12 },
+	});
+	const call = seen.find((s) => s.url.origin === APP) as Seen;
+	expect(call.method).toBe("POST");
+	expect(call.url.pathname).toBe("/api/agent/v2/images");
+	expect(call.body).toEqual({
+		mosaic: "m1",
+		aoi: [1, 2, 3, 4],
+		confirmPrice: 12,
+	});
+	expect(JSON.parse(text(confirmed))).toEqual({
+		confirm_required: true,
+		next: "Tell the user this session costs 12 credits. The current balance is 40 credits. Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=12.",
+	});
+
+	for (const confirmPrice of [0, 1.5]) {
+		const invalid = await c.callTool({
+			name: "add-image",
+			arguments: { mosaic: "m1", confirmPrice },
+		});
+		expect(invalid.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(1);
+});
+
 test("image-status of an upload is its own route; start-session's cards are filled in", async () => {
 	answer = (u) =>
 		u.pathname === "/api/agent/v2/sessions"

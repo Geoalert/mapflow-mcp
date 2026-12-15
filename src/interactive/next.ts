@@ -66,6 +66,16 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		}
 		return after;
 	},
+	"add-image-confirm": (v) => {
+		const price = str(v.priceCredits);
+		const balance =
+			typeof v.balance === "number"
+				? ` The current balance is ${v.balance} credits.`
+				: "";
+		if (v.enoughCredits === false)
+			return `Tell the user this session costs ${price} credits.${balance} There are not enough credits to start this session; suggest topping up or choosing a smaller area.`;
+		return `Tell the user this session costs ${price} credits.${balance} Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=${price}.`;
+	},
 	"upload-ready": (v) =>
 		`the image is in MyImagery${v.existing ? " already" : ""}, in the mosaic ${pyRepr(v.mosaicName)} (${str(v.mosaicId)}): select-area(mosaic=${pyRepr(v.mosaicId)}) shows the user its map to pick the area on (claude.ai, ChatGPT; elsewhere view-mosaic), then add-image(mosaic, aoi)`,
 	"upload-processing": () =>

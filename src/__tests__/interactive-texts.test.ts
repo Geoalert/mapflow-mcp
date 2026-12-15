@@ -259,6 +259,16 @@ test("every next is worded as the app worded it", async () => {
 		});
 });
 
+test("add-image-confirm omits an absent balance", () => {
+	for (const enoughCredits of [true, false]) {
+		const words = String(
+			wordNext({ step: "add-image-confirm", priceCredits: 20, enoughCredits }),
+		);
+		expect(words).not.toContain("None");
+		expect(words).not.toContain("balance");
+	}
+});
+
 test("the prose and the models' cards are the app's", async () => {
 	const prose = await fixture("prose.json");
 	for (const key of Object.keys(PROSE))

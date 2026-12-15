@@ -103,6 +103,42 @@
  },
  {
   "next": {
+   "step": "add-image-confirm",
+   "priceCredits": 20,
+   "balance": 35,
+   "enoughCredits": true
+  },
+  "words": "Tell the user this session costs 20 credits. The current balance is 35 credits. Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=20."
+ },
+ {
+  "next": {
+   "step": "add-image-confirm",
+   "priceCredits": 20,
+   "balance": null,
+   "enoughCredits": true
+  },
+  "words": "Tell the user this session costs 20 credits. Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=20."
+ },
+ {
+  "next": {
+   "step": "add-image-confirm",
+   "priceCredits": 20,
+   "balance": 5,
+   "enoughCredits": false
+  },
+  "words": "Tell the user this session costs 20 credits. The current balance is 5 credits. There are not enough credits to start this session; suggest topping up or choosing a smaller area."
+ },
+ {
+  "next": {
+   "step": "add-image-confirm",
+   "priceCredits": 20,
+   "balance": null,
+   "enoughCredits": false
+  },
+  "words": "Tell the user this session costs 20 credits. There are not enough credits to start this session; suggest topping up or choosing a smaller area."
+ },
+ {
+  "next": {
    "step": "upload-ready",
    "existing": false,
    "mosaicName": "Harbour",

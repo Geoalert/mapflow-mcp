@@ -225,6 +225,11 @@
       "maxLength": 64,
       "type": "string",
       "description": "A Mapflow processing's id: a session over its mosaic and area, to polish its result (with aoi, a part of it)"
+     },
+     "confirmPrice": {
+      "minimum": 1,
+      "type": "integer",
+      "description": "When add-image returns confirm_required: true, tell the user the credit price and wait for explicit confirmation before calling add-image again with confirmPrice set to price_credits."
      }
     },
     "type": "object"
