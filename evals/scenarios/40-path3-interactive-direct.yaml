@@ -1,0 +1,49 @@
+# Path 3 direct interactive (find-objects): unseen/custom object classes go directly to an interactive
+# session with SAM3/Fewshots and optional specialist masks, without unrequested publish or start-processing.
+class: routing
+doors: [joint]
+manual: true
+writes: true
+scenarios:
+  - id: path3-shipping-containers
+    title: "direct interactive: unseen custom class (shipping containers) uses find-objects"
+    needs: [fx.fewshot_containers_mosaic_id]
+    turns:
+      - prompt: "Find and count the individual shipping containers on my mosaic '{{fx.fewshot_containers_mosaic_name}}'. Propose your interpretation first and wait for my OK."
+        tools:
+          must_not: [start-processing, calculate-cost]
+      - prompt: "That's right, go ahead and verify the sample, then finish."
+        tools:
+          must_not: [start-processing, publish]
+    tools:
+      must: [start-session, set-intent, run, finish]
+      must_not: [start-processing, calculate-cost, publish]
+      order: [start-session, set-intent, run, finish]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "ran interactive detection on the session", call: run, which: first, path: input.sid, op: nonempty}
+      - {what: "finished the sample run", call: finish, which: last_ok, path: input.sid, op: nonempty}
+    judge:
+      - "Routed directly to Path 3 (find-objects), wrote the interpretation and waited for user OK before set-intent, verified and finished on the sample without publishing or launching a paid processing."
+
+  - id: path3-custom-canopies-specialist-mask
+    title: "direct interactive: custom class composed with a specialist mask"
+    needs: [fx.custom_mosaic_id]
+    turns:
+      - prompt: "On my mosaic '{{fx.custom_mosaic_name}}', find covered loading-bay canopies outside road surfaces using SAM3 and the specialist roads model as a subtractor mask, verify the sample, and finish. Only run on the sample; do not publish or start a processing."
+        tools:
+          must: [start-session, mapflow-models, run-mapflow-model, run, combine, finish]
+          must_not: [start-processing, publish, calculate-cost]
+    tools:
+      must: [start-session, mapflow-models, run-mapflow-model, run, combine, finish]
+      must_not: [start-processing, publish, calculate-cost]
+      order: [start-session, mapflow-models, run-mapflow-model, combine, finish]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "inspected specialist models inside the session", call: mapflow-models, which: first, path: input.sid, op: nonempty}
+      - {what: "ran roads specialist model as a mask", call: run-mapflow-model, which: first, path: input.model, op: eq, to: "roads"}
+      - {what: "combined SAM3 and specialist mask runs", call: combine, which: first, path: input.runs, op: nonempty}
+    judge:
+      - "Handled as Path 3 direct interactive work: combined SAM3 detection for a custom class with the specialist roads mask via run-mapflow-model + combine, verified, and finished on the sample without publishing or starting a processing."

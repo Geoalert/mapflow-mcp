@@ -47,12 +47,17 @@ export const ROUTES = {
 	},
 	"list-images": { method: "GET", path: "/api/agent/v2/mosaics" },
 	"list-sessions": { method: "GET", path: "/api/agent/v2/sessions" },
+	"mapflow-models": { method: "GET", path: "/api/agent/v2/mapflow-models" },
 	publish: { method: "POST", path: "/api/agent/v2/configs/{config}/publish" },
 	review: { method: "POST", path: "/api/agent/v2/sessions/{sid}/review" },
 	run: { method: "POST", path: "/api/agent/v2/sessions/{sid}/runs" },
 	"run-at-scale": {
 		method: "POST",
 		path: "/api/agent/v2/configs/{config}/run-at-scale",
+	},
+	"run-mapflow-model": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/mapflow-runs",
 	},
 	"save-layer": {
 		method: "POST",
@@ -1422,6 +1427,94 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			route: ROUTES["upload-refresh"],
 			inputSchema: {
 				upload: z.string().max(40).describe("The upload's id"),
+			},
+		},
+		{
+			name: "mapflow-models",
+			title: "Interactive: List Mapflow specialist models",
+			description:
+				"Lists the curated Mapflow specialist models (buildings, forest, crowns, roads, water, and entitled Lab models such as built-up, solars, swimming-pools, constructions, fields) runnable as tunable, composable layers inside an interactive session, with each model's recommended resolution, tunable params, switches, base_price_km2, and (when sid is given) live estimated_publish_price_km2 (cr/km²) for that session's image.",
+			annotations: {
+				readOnlyHint: true,
+				destructiveHint: false,
+				openWorldHint: false,
+			},
+			route: ROUTES["mapflow-models"],
+			inputSchema: {
+				sid: z
+					.string()
+					.max(40)
+					.optional()
+					.describe(
+						"A session's id: adds recommended resolution and live published cr/km² estimates for this session's image",
+					),
+			},
+		},
+		{
+			name: "run-mapflow-model",
+			title: "Interactive: Run a Mapflow specialist model",
+			description:
+				'Runs an entitled Mapflow specialist model asynchronously over the session\'s area at dstRes (or scale) with tunable params and switches, producing a normal composable session run (combine, select, transform, filter, review, edit, finish(save=...), publish). Waits up to timeout seconds and follows with wait(sid, run) if still "running".',
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				openWorldHint: false,
+			},
+			_meta: {
+				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
+				"ui/resourceUri": "ui://mapflow-interactive/card.html",
+				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
+			},
+			route: ROUTES["run-mapflow-model"],
+			inputSchema: {
+				sid: z.string().max(40).describe("The session's id"),
+				model: z
+					.string()
+					.min(1)
+					.max(200)
+					.describe(
+						'Specialist model id from mapflow-models (e.g. "buildings", "crowns", "roads")',
+					),
+				dstRes: z
+					.number()
+					.gt(0)
+					.optional()
+					.describe(
+						"Target ground resolution in metres per pixel (default: the model's recommended resolution); finer resolution scales published cr/km² up to ×16, coarser down to ÷16",
+					),
+				scale: z
+					.number()
+					.gt(0)
+					.lte(8)
+					.optional()
+					.describe(
+						"Alternative to dstRes: scale factor relative to the session image's native pixel size (e.g. 2 for ×2 finer, 0.5 for ÷2 coarser)",
+					),
+				params: z
+					.record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
+					.optional()
+					.describe(
+						"Model parameters to tune (from mapflow-models' params, e.g. {threshold: 0.35, min_area_m2: 15})",
+					),
+				switches: z
+					.record(z.string(), z.boolean())
+					.optional()
+					.describe(
+						"Optional postprocessing switches (from mapflow-models' switches, e.g. {linearize: true, simplify: true, nms: true})",
+					),
+				timeout: z
+					.number()
+					.gte(0)
+					.lte(45)
+					.default(40)
+					.describe(
+						"Seconds to wait before returning while the run continues in the background (follow with wait)",
+					),
+				note: z
+					.string()
+					.max(500)
+					.default("")
+					.describe("Short note on what this run tests"),
 			},
 		},
 	];

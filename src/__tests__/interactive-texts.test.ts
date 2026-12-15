@@ -259,6 +259,111 @@ test("every next is worded as the app worded it", async () => {
 		});
 });
 
+test("eval scenario files cover the four paths and name joint MCP tools", async () => {
+	const scenarioDir = new URL(
+		"../../evals/scenarios/",
+		import.meta.url,
+	).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+	const files: string[] = [];
+	for await (const file of new Bun.Glob("*.yaml").scan({
+		cwd: scenarioDir,
+		onlyFiles: true,
+	}))
+		files.push(file);
+	files.sort();
+	expect(files).toEqual([
+		"10-path1-routing.yaml",
+		"20-path2a-polish.yaml",
+		"30-path2b-refit-compose.yaml",
+		"40-path3-interactive-direct.yaml",
+	]);
+
+	type Scenario = {
+		id?: unknown;
+		title?: unknown;
+		turns?: unknown;
+		tools?: unknown;
+		checks?: unknown;
+	};
+	const ids = new Set<string>();
+	const paths = new Set<string>();
+	const referencedTools = new Set<string>();
+	const addConstraintTools = (value: unknown) => {
+		if (!value || typeof value !== "object" || Array.isArray(value)) return;
+		const constraints = value as Record<string, unknown>;
+		for (const key of ["must", "must_not", "order"]) {
+			const names = constraints[key];
+			if (Array.isArray(names))
+				for (const name of names)
+					if (typeof name === "string") referencedTools.add(name);
+		}
+		const maximum = constraints.max;
+		if (maximum && typeof maximum === "object" && !Array.isArray(maximum))
+			for (const name of Object.keys(maximum)) referencedTools.add(name);
+	};
+
+	for (const file of files) {
+		const text = await Bun.file(`${scenarioDir}/${file}`).text();
+		const suite = Bun.YAML.parse(text) as {
+			class?: unknown;
+			doors?: unknown;
+			manual?: unknown;
+			writes?: unknown;
+			scenarios?: Scenario[];
+		};
+		expect(typeof suite.class).toBe("string");
+		expect(suite.doors).toEqual(["joint"]);
+		expect(suite.manual).toBe(true);
+		expect(typeof suite.writes).toBe("boolean");
+		expect(Array.isArray(suite.scenarios)).toBe(true);
+		for (const scenario of suite.scenarios ?? []) {
+			expect(typeof scenario.id).toBe("string");
+			expect(typeof scenario.title).toBe("string");
+			expect(Array.isArray(scenario.turns)).toBe(true);
+			expect((scenario.turns as unknown[]).length).toBeGreaterThan(0);
+			if (typeof scenario.id === "string") {
+				expect(ids.has(scenario.id)).toBe(false);
+				ids.add(scenario.id);
+				for (const path of ["path1", "path2a", "path2b", "path3"])
+					if (scenario.id.startsWith(path)) paths.add(path);
+			}
+			addConstraintTools(scenario.tools);
+			for (const turn of Array.isArray(scenario.turns) ? scenario.turns : []) {
+				if (typeof turn === "string") {
+					expect(turn.trim().length).toBeGreaterThan(0);
+				} else if (turn && typeof turn === "object") {
+					const t = turn as { prompt?: unknown; tools?: unknown };
+					expect(typeof t.prompt).toBe("string");
+					if ("tools" in t) addConstraintTools(t.tools);
+				} else {
+					throw new Error(`Invalid turn in ${file}`);
+				}
+			}
+			for (const check of Array.isArray(scenario.checks)
+				? scenario.checks
+				: []) {
+				expect(check && typeof check === "object").toBe(true);
+				const chk = check as {
+					what?: unknown;
+					op?: unknown;
+					call?: unknown;
+				};
+				expect(typeof chk.what).toBe("string");
+				expect(typeof chk.op).toBe("string");
+				if (typeof chk.call === "string") referencedTools.add(chk.call);
+			}
+		}
+	}
+	expect(paths).toEqual(new Set(["path1", "path2a", "path2b", "path3"]));
+	const c = await connect(true);
+	const serverTools = new Set(
+		(await c.listTools()).tools.map((tool) => tool.name),
+	);
+	expect(
+		[...referencedTools].filter((name) => !serverTools.has(name)).sort(),
+	).toEqual([]);
+});
+
 test("add-image-confirm omits an absent balance", () => {
 	for (const enoughCredits of [true, false]) {
 		const words = String(
@@ -350,13 +455,18 @@ test("Mapflow Interactive's files name no internal host", async () => {
 	const internal =
 		/idono\.work|mapflow-interactive-duty|minio-[a-z]+\.mapflow|\b10\.\d+\.\d+\.\d+\b|192\.168\./i;
 	const glob = new Bun.Glob("**/*");
-	for (const base of ["../interactive/", "./fixtures/interactive/"]) {
+	for (const base of [
+		"../interactive/",
+		"./fixtures/interactive/",
+		"../../evals/",
+	]) {
 		const dir = new URL(base, import.meta.url).pathname.replace(
 			/^\/([A-Za-z]:)/,
 			"$1",
 		);
 		for await (const path of glob.scan({ cwd: dir, onlyFiles: true })) {
 			if (path.includes("vendor")) continue;
+			if (/(^|\/)(data|results)\//.test(path)) continue;
 			const text = await Bun.file(`${dir}/${path}`).text();
 			expect({ path, internal: internal.exec(text)?.[0] }).toEqual({
 				path,

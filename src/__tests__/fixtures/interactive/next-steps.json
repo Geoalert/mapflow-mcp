@@ -258,19 +258,19 @@
   "next": {
    "step": "mapflow-models"
   },
-  "words": "run one with run-mapflow-model(sid, model, switches) in a session, as a run to compare with the session's other runs; its blocks' switches are on or off as shown unless you set them"
+  "words": "run one with run-mapflow-model(sid, model, dstRes/scale, params, switches) in a session (if still running after timeout, follow with wait(sid, run)); tune dstRes, params, or switches, compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter), verify with sheet/audit, and finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)"
  },
  {
   "next": {
    "step": "mapflow-models-none"
   },
-  "words": "none runs in a session here: SAM3 and Fewshots are the models"
+  "words": "no Mapflow specialist models are available for this account here: use SAM3 and Fewshots in this session"
  },
  {
   "next": {
    "step": "run-mapflow-model"
   },
-  "words": "check it as any run (sheet, audit) and compare it with the session's other runs; the user runs it over more imagery as a processing on Mapflow"
+  "words": "check it as any run (sheet, audit) and compare with the session's other runs; tune dstRes, params, or switches or compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter); when verified, finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)"
  },
  {
   "next": {

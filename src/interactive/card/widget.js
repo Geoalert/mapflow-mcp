@@ -266,7 +266,7 @@
       const f = W.state.finished;
       return find(W.run) || (f && find(f.run)) || runs[runs.length - 1];
     }
-    if (W.tool === 'run' && W.run) return find(W.run) || runs[runs.length - 1];
+    if ((W.tool === 'run' || W.tool === 'run-mapflow-model') && W.run) return find(W.run) || runs[runs.length - 1];
     return runs[runs.length - 1];
   }
 

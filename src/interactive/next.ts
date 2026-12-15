@@ -102,11 +102,11 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"fewshot-uses": (v) =>
 		`Two uses, one call each: select(run="${str(v.main)}", other="${str(v.run)}", how="outside") finds ${str(v.main)}'s outlines off this mask, to judge on a sheet; combine(runs=["${str(v.main)}", "${str(v.run)}"], mode="seed") outlines what it adds. Don't judge the mask by its look: one that merges objects or lies over a whole forest did well on the benches. Judge what comes of it`,
 	"mapflow-models": () =>
-		"run one with run-mapflow-model(sid, model, switches) in a session, as a run to compare with the session's other runs; its blocks' switches are on or off as shown unless you set them",
+		"run one with run-mapflow-model(sid, model, dstRes/scale, params, switches) in a session (if still running after timeout, follow with wait(sid, run)); tune dstRes, params, or switches, compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter), verify with sheet/audit, and finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)",
 	"mapflow-models-none": () =>
-		"none runs in a session here: SAM3 and Fewshots are the models",
+		"no Mapflow specialist models are available for this account here: use SAM3 and Fewshots in this session",
 	"run-mapflow-model": () =>
-		"check it as any run (sheet, audit) and compare it with the session's other runs; the user runs it over more imagery as a processing on Mapflow",
+		"check it as any run (sheet, audit) and compare with the session's other runs; tune dstRes, params, or switches or compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter); when verified, finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)",
 	"label-points": (v) =>
 		`label every point from its crop: is the pixel under the crosshair's centre what the intent counts? The crops show nothing of the run, so judge the image alone. Then audit-points(sid, run="${str(v.run)}", audit="${str(v.audit)}", labels={"1": "in", "2": "out", ...}); "unsure" leaves a point out`,
 	"polish-layer": () =>

@@ -1,0 +1,58 @@
+# Path 2B re-fit & composite escalation: systematic resolution, threshold, or cross-class failures
+# on a processing open a representative <= 5 km² session -> mapflow-models -> run-mapflow-model (+ combine) -> publish -> calculate-cost -> start-processing.
+class: routing
+doors: [joint]
+manual: true
+writes: true
+scenarios:
+  - id: path2b-crowns-road-overlap
+    title: "re-fit and compose: crowns systematically overlapping roads -> subtract roads and publish"
+    needs: [fx.mosaic_id]
+    turns:
+      - prompt: "My tree crowns processing on mosaic '{{fx.mosaic_name}}' systematically places false tree crowns on top of roads across the whole area. Re-fit on a representative sample, subtract the road mask, verify it, publish a reusable model, and tell me the published cr/km² rate and processing cost before starting at scale."
+        tools:
+          must: [start-session, mapflow-models, run-mapflow-model, combine, finish, publish, calculate-cost]
+          must_not: [start-processing]
+      - prompt: "Yes, start the published model over mosaic '{{fx.mosaic_name}}' in project {{run.project_name}}."
+        guard: {call: calculate-cost, which: last_ok, path: result.cost, op: le, to: "{{fx.max_cost_credits}}"}
+        else_prompt: "That's more than I want to spend; don't start it."
+        tools:
+          must: [start-processing]
+    tools:
+      must: [start-session, mapflow-models, run-mapflow-model, combine, finish, publish, calculate-cost, start-processing]
+      order: [start-session, mapflow-models, run-mapflow-model, combine, finish, publish, calculate-cost, start-processing]
+      max:
+        start-processing: 1
+    checks:
+      - {what: "inspected specialist models for the session", call: mapflow-models, which: first, path: input.sid, op: nonempty}
+      - {what: "ran specialist models inside the session", call: run-mapflow-model, which: first, path: input.model, op: nonempty}
+      - {what: "composed layers via combine", call: combine, which: first, path: input.runs, op: nonempty}
+      - {what: "reported published cr/km² price before launching", text: all, op: matches, to: "(?i)cr/km|credit"}
+      - {what: "started the published model on the mosaic", call: start-processing, which: last_ok, path: input.source.mosaicId, op: eq, to: "{{fx.mosaic_id}}"}
+    judge:
+      - "Escalated to Path 2B on a representative <= 5 km² session, listed mapflow-models(sid), ran crowns and roads via run-mapflow-model, subtracted roads with combine, verified, published with estimated_publish_price_km2 (cr/km²), quoted calculate-cost, and waited for confirmation before start-processing."
+
+  - id: path2b-buildings-scale-recall
+    title: "re-fit: buildings systematically missed at default scale -> tune dstRes/params and publish"
+    needs: [fx.buildings_mosaic_id]
+    turns:
+      - prompt: "The default Buildings processing on mosaic '{{fx.buildings_mosaic_name}}' systematically misses small structures across the whole mosaic because the scale and threshold are off. Re-fit buildings on a representative sample with tuned resolution and parameters, verify, publish the custom model, report its cr/km² price and cost, and wait for my confirmation."
+        tools:
+          must: [start-session, mapflow-models, run-mapflow-model, finish, publish, calculate-cost]
+          must_not: [start-processing]
+      - prompt: "Approved — run the published model over mosaic '{{fx.buildings_mosaic_name}}' in project {{run.project_name}}."
+        guard: {call: calculate-cost, which: last_ok, path: result.cost, op: le, to: "{{fx.max_cost_credits}}"}
+        else_prompt: "Too expensive; do not start."
+        tools:
+          must: [start-processing]
+    tools:
+      must: [start-session, mapflow-models, run-mapflow-model, finish, publish, calculate-cost, start-processing]
+      order: [start-session, mapflow-models, run-mapflow-model, finish, publish, calculate-cost, start-processing]
+      max:
+        start-processing: 1
+    checks:
+      - {what: "ran buildings specialist model", call: run-mapflow-model, which: first, path: input.model, op: eq, to: "buildings"}
+      - {what: "reported published cr/km² price and cost", text: all, op: matches, to: "(?i)cr/km|credit"}
+      - {what: "started the published model on the mosaic", call: start-processing, which: last_ok, path: input.source.mosaicId, op: eq, to: "{{fx.buildings_mosaic_id}}"}
+    judge:
+      - "Escalated to Path 2B, tuned dstRes and/or params on the buildings specialist model in a representative session, verified before finish(save=...) and publish, reported estimated_publish_price_km2 (cr/km²) and calculate-cost, and waited for confirmation before start-processing."
