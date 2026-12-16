@@ -304,6 +304,12 @@
    "CombineIn": {
     "additionalProperties": false,
     "properties": {
+     "classTag": {
+      "default": "object_type",
+      "maxLength": 60,
+      "title": "Classtag",
+      "type": "string"
+     },
      "cover": {
       "anyOf": [
        {
@@ -337,6 +343,20 @@
       ],
       "title": "K"
      },
+     "labels": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Labels"
+     },
      "minScore": {
       "anyOf": [
        {
@@ -357,7 +377,8 @@
        "vote",
        "replace",
        "subtract",
-       "seed"
+       "seed",
+       "merge"
       ],
       "title": "Mode",
       "type": "string"
@@ -394,6 +415,9 @@
       "minItems": 2,
       "title": "Runs",
       "type": "array"
+     },
+     "subtract": {
+      "title": "Subtract"
      }
     },
     "required": [
@@ -1337,6 +1361,214 @@
     "title": "FinishIn",
     "type": "object"
    },
+   "GraphNodeIn": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "inputs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Inputs",
+      "type": "array"
+     },
+     "interactive": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Interactive"
+     },
+     "kind": {
+      "enum": [
+       "interactive",
+       "specialist",
+       "post",
+       "combine"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "muted": {
+      "default": false,
+      "title": "Muted",
+      "type": "boolean"
+     },
+     "specialist": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Specialist"
+     },
+     "template": {
+      "title": "Template",
+      "type": "string"
+     },
+     "values": {
+      "additionalProperties": true,
+      "title": "Values",
+      "type": "object"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "template"
+    ],
+    "title": "GraphNodeIn",
+    "type": "object"
+   },
+   "GraphRunIn": {
+    "properties": {
+     "include_geojson": {
+      "default": true,
+      "title": "Include Geojson",
+      "type": "boolean"
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/GraphNodeIn"
+      },
+      "title": "Nodes",
+      "type": "array"
+     },
+     "output": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output"
+     },
+     "selected": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected"
+     },
+     "view": {
+      "default": "final",
+      "enum": [
+       "final",
+       "selected"
+      ],
+      "title": "View",
+      "type": "string"
+     }
+    },
+    "title": "GraphRunIn",
+    "type": "object"
+   },
+   "GraphSaveIn": {
+    "properties": {
+     "include_geojson": {
+      "default": true,
+      "title": "Include Geojson",
+      "type": "boolean"
+     },
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/GraphNodeIn"
+      },
+      "title": "Nodes",
+      "type": "array"
+     },
+     "output": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output"
+     },
+     "selected": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "view": {
+      "default": "final",
+      "enum": [
+       "final",
+       "selected"
+      ],
+      "title": "View",
+      "type": "string"
+     }
+    },
+    "title": "GraphSaveIn",
+    "type": "object"
+   },
+   "GraphSpecIn": {
+    "properties": {
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/GraphNodeIn"
+      },
+      "title": "Nodes",
+      "type": "array"
+     },
+     "output": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output"
+     }
+    },
+    "title": "GraphSpecIn",
+    "type": "object"
+   },
    "GuessIn": {
     "properties": {
      "embeddings": {
@@ -1732,6 +1964,16 @@
       "title": "Examples",
       "type": "array"
      },
+     "graph": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GraphSpecIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "guess": {
       "anyOf": [
        {
@@ -1836,8 +2078,20 @@
     "type": "object"
    },
    "MarkIn": {
-    "description": "A correction the user clicked on the widget (T3): a detection that is wrong (`det`), or a place where an object\nwas missed (`x`, `y` in image pixels), on the run they looked at.",
+    "description": "User map feedback from the chat widget (T3): clicked point(s) in image pixels (`point` / legacy `missed`),\nor selected object(s) (`objects` / legacy `wrong`) with optional free-form `comment`.",
     "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
      "det": {
       "anyOf": [
        {
@@ -1850,13 +2104,46 @@
       ],
       "title": "Det"
      },
+     "dets": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dets"
+     },
      "kind": {
       "enum": [
        "wrong",
-       "missed"
+       "missed",
+       "point",
+       "objects"
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "points": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Points"
      },
      "run": {
       "anyOf": [
@@ -3521,6 +3808,20 @@
       ],
       "title": "Dstres"
      },
+     "ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ids"
+     },
      "iterations": {
       "default": 2,
       "maximum": 5.0,
@@ -3962,6 +4263,20 @@
        }
       ],
       "title": "How"
+     },
+     "ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ids"
      },
      "iou": {
       "default": 0.5,

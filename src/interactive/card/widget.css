@@ -109,7 +109,25 @@ button { font: inherit; }
   border-radius: 999px; border: 1px solid var(--w-line); background: var(--w-soft);
 }
 .w-mark.wrong { border-color: color-mix(in srgb, var(--w-err) 50%, transparent); }
-.w-mark.missed { border-color: color-mix(in srgb, var(--w-miss) 60%, transparent); }
+.w-mark.missed, .w-mark.point { border-color: color-mix(in srgb, var(--w-miss) 60%, transparent); }
+.w-mark.objects { border-color: color-mix(in srgb, var(--w-accent) 55%, transparent); }
+.w-draft {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--w-radius);
+  border: 1px solid color-mix(in srgb, var(--w-accent) 45%, var(--w-line)); background: var(--w-soft);
+}
+.w-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+.w-draft-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.w-chip {
+  font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--w-line); background: var(--w-bg); color: var(--w-text);
+}
+.w-chip:hover { border-color: var(--w-accent); color: var(--w-accent); }
+.w-draft-form { display: flex; gap: 6px; align-items: center; }
+.w-feedback-input {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--w-line); background: var(--w-bg); color: var(--w-text);
+}
 .w-mark .w-mark-state { color: var(--w-muted); }
 .w-mark .w-mark-state.seen { color: var(--w-ok); }
 .w-mark button { border: 0; background: none; color: var(--w-muted); cursor: pointer; padding: 0 4px; font-size: 13px; line-height: 1; }

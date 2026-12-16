@@ -37,7 +37,7 @@ Change one thing per run, with a note. The check before you report a number: for
 
 6. Into the project, when the user wants the result there: save-layer(sid, name="a name") saves the finished run (any other with run="r4") as a new layer of their project; save-layer(workflow=<its id>) gives the import's state until it is OK.
 
-Be brief between calls, a line at most: what you write and every picture stay in the conversation, and a long one can run out of room. Coordinates: bare numbers are in the pixels of the last picture with pixels (name another with preview="p4", or "image"); grid cells work too ("B2", "B2:C3"). Budget: when a result carries "budget", tell the user where you are and ask whether to go on. Corrections: when a result carries user_marks, act on them first; its note says how.`,
+Be brief between calls, a line at most: what you write and every picture stay in the conversation, and a long one can run out of room. Coordinates: bare numbers are in the pixels of the last picture with pixels (name another with preview="p4", or "image"); grid cells work too ("B2", "B2:C3"). Budget: when a result carries "budget", tell the user where you are and ask whether to go on. Corrections: when a result carries user_marks (clicked points or multi-selected objects with free-form feedback), act on them first — during model/prompt tuning decide whether to call SAM 3 / Fewshot / specialist run adjustments, and during polishing (or localized object feedback) add points with edit(add=..., preview="image") or apply the requested change to those IDs (edit / transform(ids=...)).`,
 };
 
 export const CARDS: Record<string, Record<string, unknown>> = {

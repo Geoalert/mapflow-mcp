@@ -77,6 +77,10 @@ const LOCAL_EDITS: [string, string][] = [
 		"   - A file the user has (a GeoTIFF attached to the chat or on their computer) goes into MyImagery on Mapflow's My data page first: MyImagery takes only georeferenced GeoTIFFs. Then list-mosaics lists its mosaic.",
 		"   - A file the user has (they attached a GeoTIFF to the chat, or name one on their computer): upload-image puts it into their MyImagery as a new mosaic named after it. ChatGPT passes the attachment as file. Elsewhere pass fileName and fileSize, and sha1 if you can compute it (a file already in MyImagery isn't sent again), then follow the answer's next: send the file with its send command from your code sandbox (claude.ai: /mnt/user-data/uploads/...; it reaches the service only if the user allowed its host, so if the command fails, don't retry it: the user drops the same file on the card in the chat) or from the user's computer (Claude Code, Codex). image-status(upload=...) until it is ready: MyImagery checks the file and makes its map layer, a minute or more for a large one. MyImagery takes only georeferenced GeoTIFFs, and the service files up to the answer's limits.max_file: a larger one the user uploads on Mapflow's My data page (the answer's my_data), and you take its mosaic from list-mosaics.",
 	],
+	[
+		"Corrections: when a result carries user_marks, act on them first; its note says how.",
+		'Corrections: when a result carries user_marks (clicked points or multi-selected objects with free-form feedback), act on them first — during model/prompt tuning decide whether to call SAM 3 / Fewshot / specialist run adjustments, and during polishing (or localized object feedback) add points with edit(add=..., preview="image") or apply the requested change to those IDs (edit / transform(ids=...)).',
+	],
 ];
 const edited = (text: string) =>
 	LOCAL_EDITS.reduce(
@@ -536,4 +540,19 @@ test("Mapflow Interactive's files name no internal host", async () => {
 			});
 		}
 	}
+});
+
+test("widget supports multi-select objects, clicked points, and free-form feedback without hardcoded set-query", async () => {
+	const dir = new URL("../interactive/card/", import.meta.url).pathname.replace(
+		/^\/([A-Za-z]:)/,
+		"$1",
+	);
+	const widgetJs = await Bun.file(`${dir}widget.js`).text();
+	expect(widgetJs).toContain("kind: 'objects'");
+	expect(widgetJs).toContain("kind: 'point'");
+	expect(widgetJs).toContain("w-feedback-text");
+	expect(widgetJs).toContain("toggleDraftDet");
+	expect(widgetJs).toContain("toggleDraftPoint");
+	expect(widgetJs).not.toContain("set-query");
+	expect(widgetJs).not.toContain("and run again");
 });

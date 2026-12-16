@@ -1277,6 +1277,15 @@
       "maxLength": 12,
       "type": "string",
       "description": "The picture the numbers are in, such as p4; default: the last; \"image\": image pixels"
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 200,
+      "description": "Explicit detection IDs to select (e.g. from user map feedback)"
      }
     },
     "required": [
@@ -1532,6 +1541,15 @@
       "default": "",
       "maxLength": 200,
       "type": "string"
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 200,
+      "description": "Only these specific detection IDs (e.g. from user map feedback; mutually exclusive with selection)"
      }
     },
     "required": [
@@ -1567,16 +1585,17 @@
       "type": "array"
      },
      "mode": {
-      "description": "fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge)",
+      "type": "string",
       "enum": [
        "fill",
        "intersect",
        "vote",
        "replace",
        "subtract",
-       "seed"
+       "seed",
+       "merge"
       ],
-      "type": "string"
+      "description": "fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge), merge (multi-class concatenation tagging each run in object_type, like Mapflow's [multi] configs, with optional priority or per-run subtraction)"
      },
      "iou": {
       "default": 0.5,
@@ -1618,6 +1637,23 @@
       "minimum": 0,
       "type": "number",
       "description": "seed: the wand's own score an addition needs (0.75)"
+     },
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 8,
+      "description": "merge: class label written per run in order (defaults to each run's class, e.g. building, roads, forest)"
+     },
+     "classTag": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "merge: GeoJSON property naming the class (default \"object_type\", matching Mapflow platform notation)"
+     },
+     "subtract": {
+      "description": "merge: overlap handling — \"none\" (default, append all), \"priority\" (earlier runs cut later runs), or {targetRun: [cutterRuns]}"
      }
     },
     "required": [

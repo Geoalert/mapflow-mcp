@@ -1129,6 +1129,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(12)
 					.optional()
 					.describe("With mode: such as sel2"),
+				ids: z
+					.array(z.string())
+					.min(1)
+					.max(200)
+					.optional()
+					.describe(
+						"Explicit detection IDs to select (e.g. from user map feedback)",
+					),
 				preview: z
 					.string()
 					.max(12)
@@ -1295,6 +1303,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(12)
 					.optional()
 					.describe("Only this selection's objects"),
+				ids: z
+					.array(z.string())
+					.min(1)
+					.max(200)
+					.optional()
+					.describe(
+						"Only these specific detection IDs (e.g. from user map feedback; mutually exclusive with selection)",
+					),
 				distance: z.number().gte(-500).lte(500).optional().describe("In unit"),
 				dstRes: z.number().gt(0).optional(),
 				overtureLayer: z
@@ -1349,9 +1365,38 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(8)
 					.describe("Runs, the first leading"),
 				mode: z
-					.enum(["fill", "intersect", "vote", "replace", "subtract", "seed"])
+					.enum([
+						"fill",
+						"intersect",
+						"vote",
+						"replace",
+						"subtract",
+						"seed",
+						"merge",
+					])
 					.describe(
-						"fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge)",
+						"fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge), merge (multi-class concatenation tagging each run in object_type, like Mapflow's [multi] configs, with optional priority or per-run subtraction)",
+					),
+				labels: z
+					.array(z.string())
+					.min(2)
+					.max(8)
+					.optional()
+					.describe(
+						"merge: class label written per run in order (defaults to each run's class, e.g. building, roads, forest)",
+					),
+				classTag: z
+					.string()
+					.max(60)
+					.optional()
+					.describe(
+						'merge: GeoJSON property naming the class (default "object_type", matching Mapflow platform notation)',
+					),
+				subtract: z
+					.any()
+					.optional()
+					.describe(
+						'merge: overlap handling — "none" (default, append all), "priority" (earlier runs cut later runs), or {targetRun: [cutterRuns]}',
 					),
 				iou: z
 					.number()
