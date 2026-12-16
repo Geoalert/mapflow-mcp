@@ -337,6 +337,89 @@ test("run-mapflow-model rejects values outside its schema before calling the app
 	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(0);
 });
 
+test("transform accepts enrichment and Overture operations and forwards their options", async () => {
+	const c = await connect();
+	const operations = [
+		"buildings_heights",
+		"buildings_classify",
+		"forest_heights",
+		"regularize_buildings",
+		"overture_mask",
+	];
+	for (const op of operations) {
+		const arguments_ =
+			op === "overture_mask"
+				? {
+						sid: "s4",
+						op,
+						dstRes: 0.25,
+						overtureLayer: "roads",
+						overtureMode: "subtract",
+					}
+				: { sid: "s4", op };
+		await c.callTool({ name: "transform", arguments: arguments_ });
+	}
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((s) => s.body)).toEqual([
+		{
+			op: "buildings_heights",
+			overtureMode: "load",
+			unit: "px",
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "buildings_classify",
+			overtureMode: "load",
+			unit: "px",
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "forest_heights",
+			overtureMode: "load",
+			unit: "px",
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "regularize_buildings",
+			overtureMode: "load",
+			unit: "px",
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "overture_mask",
+			dstRes: 0.25,
+			overtureLayer: "roads",
+			overtureMode: "subtract",
+			unit: "px",
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+	]);
+
+	for (const invalid of [
+		{ dstRes: 0 },
+		{ overtureLayer: "railways" },
+		{ overtureMode: "replace" },
+		{ op: "overture" },
+	]) {
+		const result = await c.callTool({
+			name: "transform",
+			arguments: { sid: "s4", op: "overture_mask", ...invalid },
+		});
+		expect(result.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(5);
+});
+
 test("the joint instructions describe all four routing paths", () => {
 	const text = serverInstructions(config()) ?? "";
 	expect(text).toContain("Path 1 — Standard Processing");

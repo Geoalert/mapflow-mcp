@@ -1432,7 +1432,7 @@
       "type": "string"
      },
      "op": {
-      "description": "split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions)",
+      "description": "split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions), buildings_heights (building heights), buildings_classify (building classes), forest_heights (canopy heights), regularize_buildings (regularize building outlines), overture_mask (load, subtract, or intersect Overture data)",
       "enum": [
        "buffer",
        "opening",
@@ -1445,7 +1445,12 @@
        "remove_overlaps",
        "merge_slivers",
        "dissolve",
-       "split_necks"
+       "split_necks",
+       "buildings_heights",
+       "buildings_classify",
+       "forest_heights",
+       "regularize_buildings",
+       "overture_mask"
       ],
       "type": "string"
      },
@@ -1463,6 +1468,31 @@
       "minimum": -500,
       "type": "number",
       "description": "In unit"
+     },
+     "dstRes": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "overtureLayer": {
+      "enum": [
+       "buildings",
+       "roads",
+       "water",
+       "landuse",
+       "building",
+       "segment",
+       "land_use"
+      ],
+      "type": "string"
+     },
+     "overtureMode": {
+      "default": "load",
+      "enum": [
+       "load",
+       "subtract",
+       "intersect"
+      ],
+      "type": "string"
      },
      "unit": {
       "default": "px",

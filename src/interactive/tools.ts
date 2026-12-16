@@ -1255,9 +1255,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 						"merge_slivers",
 						"dissolve",
 						"split_necks",
+						"buildings_heights",
+						"buildings_classify",
+						"forest_heights",
+						"regularize_buildings",
+						"overture_mask",
 					])
 					.describe(
-						"split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions)",
+						"split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions), buildings_heights (building heights), buildings_classify (building classes), forest_heights (canopy heights), regularize_buildings (regularize building outlines), overture_mask (load, subtract, or intersect Overture data)",
 					),
 				run: z
 					.string()
@@ -1271,6 +1276,19 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.optional()
 					.describe("Only this selection's objects"),
 				distance: z.number().gte(-500).lte(500).optional().describe("In unit"),
+				dstRes: z.number().gt(0).optional(),
+				overtureLayer: z
+					.enum([
+						"buildings",
+						"roads",
+						"water",
+						"landuse",
+						"building",
+						"segment",
+						"land_use",
+					])
+					.optional(),
+				overtureMode: z.enum(["load", "subtract", "intersect"]).default("load"),
 				unit: z
 					.enum(["px", "m"])
 					.default("px")

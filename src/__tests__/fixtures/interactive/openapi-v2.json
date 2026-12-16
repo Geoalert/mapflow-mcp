@@ -3331,6 +3331,18 @@
       ],
       "title": "Distance"
      },
+     "dstRes": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dstres"
+     },
      "iterations": {
       "default": 2,
       "maximum": 5.0,
@@ -3376,9 +3388,44 @@
        "remove_overlaps",
        "merge_slivers",
        "dissolve",
-       "split_necks"
+       "split_necks",
+       "buildings_heights",
+       "buildings_classify",
+       "forest_heights",
+       "regularize_buildings",
+       "overture_mask"
       ],
       "title": "Op",
+      "type": "string"
+     },
+     "overtureLayer": {
+      "anyOf": [
+       {
+        "enum": [
+         "buildings",
+         "roads",
+         "water",
+         "landuse",
+         "building",
+         "segment",
+         "land_use"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Overturelayer"
+     },
+     "overtureMode": {
+      "default": "load",
+      "enum": [
+       "load",
+       "subtract",
+       "intersect"
+      ],
+      "title": "Overturemode",
       "type": "string"
      },
      "run": {
