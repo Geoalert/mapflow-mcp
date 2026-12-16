@@ -16,9 +16,14 @@
         "type": "string"
        },
        {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
         "type": "null"
        }
       ],
+      "description": "[west, south, east, north] in degrees, cells of view-mosaic's picture (B2:D4), or GeoJSON in WGS 84 (a Polygon, MultiPolygon, Feature or FeatureCollection, e.g. the user's AOI file)",
       "title": "Aoi"
      },
      "confirmPrice": {
@@ -57,6 +62,19 @@
       ],
       "title": "Processing"
      },
+     "provider": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "One of the user's Mapflow basemap providers (its name, e.g. Mapbox, arcgis_world_imagery, CG_mosaic_2023), instead of a mosaic",
+      "title": "Provider"
+     },
      "region": {
       "anyOf": [
        {
@@ -84,6 +102,20 @@
        }
       ],
       "title": "Title"
+     },
+     "zoom": {
+      "anyOf": [
+       {
+        "maximum": 22.0,
+        "minimum": 13.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The provider's zoom to fetch at (default 18, or its nearest)",
+      "title": "Zoom"
      }
     },
     "title": "AddImageIn",
@@ -1755,6 +1787,16 @@
       "title": "Name",
       "type": "string"
      },
+     "specialist": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SpecialistRunIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "texts": {
       "anyOf": [
        {
@@ -2956,27 +2998,67 @@
     "type": "object"
    },
    "SatelliteIn": {
-    "description": "An area drawn on the gallery's map, in degrees, the zoom to fetch it at, and the image's name.",
+    "description": "An area drawn on the gallery's map, in degrees, the zoom to fetch it at, and the image's name; with `aoi` (an\nuploaded .geojson's polygons) the box is the polygons' and the image is clipped to them.",
     "properties": {
+     "aoi": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aoi"
+     },
      "east": {
-      "title": "East",
-      "type": "number"
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "East"
      },
      "name": {
       "title": "Name",
       "type": "string"
      },
      "north": {
-      "title": "North",
-      "type": "number"
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "North"
      },
      "south": {
-      "title": "South",
-      "type": "number"
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "South"
      },
      "west": {
-      "title": "West",
-      "type": "number"
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "West"
      },
      "z": {
       "title": "Z",
@@ -2984,10 +3066,6 @@
      }
     },
     "required": [
-     "west",
-     "south",
-     "east",
-     "north",
      "z",
      "name"
     ],
@@ -3079,7 +3157,7 @@
     "type": "object"
    },
    "SessionIn": {
-    "description": "A session to check or make: one of the user's mosaics and an AOI (GeoJSON in WGS 84, or [w, s, e, n]).",
+    "description": "A session to check or make: one of the user's mosaics, or one of their Mapflow basemap providers at a zoom, and\nan AOI (GeoJSON in WGS 84, e.g. an uploaded .geojson's FeatureCollection, or [w, s, e, n]).",
     "properties": {
      "aoi": {
       "anyOf": [
@@ -3109,9 +3187,28 @@
       "title": "Confirm Price"
      },
      "mosaic_id": {
-      "maxLength": 64,
-      "title": "Mosaic Id",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mosaic Id"
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider"
      },
      "title": {
       "anyOf": [
@@ -3124,10 +3221,22 @@
        }
       ],
       "title": "Title"
+     },
+     "zoom": {
+      "anyOf": [
+       {
+        "maximum": 22.0,
+        "minimum": 13.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zoom"
      }
     },
     "required": [
-     "mosaic_id",
      "aoi"
     ],
     "title": "SessionIn",
@@ -3256,6 +3365,75 @@
      }
     },
     "title": "SheetIn",
+    "type": "object"
+   },
+   "SpecialistRunIn": {
+    "description": "Browser request to run or save a curated Mapflow specialist model on an image.",
+    "properties": {
+     "dst_res": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dst Res"
+     },
+     "model": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Model",
+      "type": "string"
+     },
+     "params": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "integer"
+          },
+          {
+           "type": "string"
+          },
+          {
+           "type": "boolean"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Params"
+     },
+     "switches": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "boolean"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Switches"
+     }
+    },
+    "required": [
+     "model"
+    ],
+    "title": "SpecialistRunIn",
     "type": "object"
    },
    "StartSessionIn": {

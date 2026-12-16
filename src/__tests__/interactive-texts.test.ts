@@ -27,9 +27,48 @@ type Door = {
 	prompts: (Json & { text: string })[];
 };
 
-// The uploads are this server's tools now (the app's decision 4): where the platform's door sent a GeoTIFF to
-// Mapflow's My data page, the intake says upload-image, in the app's own door's words.
-const INTAKE_EDITS: [string, string][] = [
+// Local changes to the app's older prompt snapshots: source routing plus upload-image intake.
+const LOCAL_EDITS: [string, string][] = [
+	[
+		"transform, filter).",
+		"transform, filter). Sessions and polish-results work from both MyImagery mosaics and Mapflow basemap dataProviders listed by list-imagery-sources; add-image accepts bbox, view-mosaic cells, or WGS 84 GeoJSON.",
+	],
+	[
+		"Use this workflow (Path 2A) for localized misses, merged outlines, or scattered false positives:",
+		"Use this workflow (Path 2A) for localized misses, merged outlines, or scattered false positives from processings on MyImagery mosaics or Mapflow basemap dataProviders listed by list-imagery-sources:",
+	],
+	[
+		"their MyImagery mosaics)",
+		"their MyImagery mosaics or Mapflow basemap dataProviders from list-imagery-sources)",
+	],
+	[
+		"list-sessions lists their sessions (a mosaic cut to an area; use one the user names as it is).",
+		"list-sessions lists sessions from either a MyImagery mosaic or a Mapflow basemap dataProvider; each is cut to an area, and one the user names can be used as it is.",
+	],
+	[
+		"Then add-image(mosaic, aoi), image-status until it is ready, start-session and view it.",
+		"Then add-image(mosaic, aoi) or add-image(provider=<a dataProvider from list-imagery-sources>, aoi=<bbox or WGS 84 GeoJSON>, zoom=<optional 13..22; default 18 or provider-nearest>); provider imagery is charged with session compute, so follow confirm_required with the user-confirmation flow. image-status until ready, then start-session and view it.",
+	],
+	[
+		"Polishing vs. re-fitting a processing's result on the user's MyImagery:",
+		"Polishing vs. re-fitting a processing's result on a MyImagery mosaic or Mapflow basemap dataProvider:",
+	],
+	[
+		"1. Intake. The images are sessions: one of the user's MyImagery mosaics cut to an area of interest.",
+		"1. Intake. Sessions use one of the user's MyImagery mosaics or a Mapflow basemap dataProvider, cut to an area of interest.",
+	],
+	[
+		"add-image(mosaic, aoi, title) makes the session;",
+		"add-image(mosaic, aoi, title) or add-image(provider, aoi, zoom) makes the session; provider names come from list-imagery-sources, and aoi accepts a bbox, view-mosaic cells, or WGS 84 GeoJSON (Polygon, MultiPolygon, Feature, FeatureCollection or GeometryCollection);",
+	],
+	[
+		"A processing's result (on the user's MyImagery):",
+		"A processing's result (on a MyImagery mosaic or Mapflow basemap dataProvider):",
+	],
+	[
+		"makes the session over its mosaic and area (one larger than a session takes: the user picks a part, and add-image(processing=..., aoi=[west, south, east, north]) takes it)",
+		"makes the session over its imagery and area (if its area exceeds 5 km², pass a representative aoi no larger than 5 km² within it)",
+	],
 	[
 		"a GeoTIFF the user has goes into MyImagery on Mapflow's My data page first.",
 		"a GeoTIFF the user attached or has: upload-image puts it into their MyImagery as a new mosaic (ChatGPT passes the attachment as file; elsewhere follow its answer's next: send the file from your code sandbox or the user's computer, else the user drops it on the card in the chat; a file over its limits.max_file the user uploads on Mapflow's My data page, my_data), then image-status(upload=...) until it is ready.",
@@ -40,7 +79,7 @@ const INTAKE_EDITS: [string, string][] = [
 	],
 ];
 const edited = (text: string) =>
-	INTAKE_EDITS.reduce(
+	LOCAL_EDITS.reduce(
 		(t, [from, to]) => (t.includes(from) ? t.replace(from, to) : t),
 		text,
 	);
@@ -199,19 +238,23 @@ for (const variant of ["sam3", "fewshot"] as const) {
 		for (const [name, want] of expected) {
 			const got = mine.get(name) as Json;
 			expect({ name, title: got.title }).toEqual({ name, title: want.title });
-			expect({ name, description: got.description }).toEqual({
-				name,
-				description: want.description,
-			});
+			// add-image and list-sessions have server-specific source updates; those are checked below.
+			if (name !== "add-image" && name !== "list-sessions")
+				expect({ name, description: got.description }).toEqual({
+					name,
+					description: want.description,
+				});
 			expect({ name, annotations: got.annotations }).toEqual({
 				name,
 				annotations: want.annotations,
 			});
 			expect({ name, _meta: got._meta }).toEqual({ name, _meta: want._meta });
-			expect({ name, ...props(got.inputSchema as Json) }).toEqual({
-				name,
-				...props(want.inputSchema as Json),
-			});
+			// add-image extends the older app snapshot with the v2 provider, zoom, and GeoJSON contract.
+			if (name !== "add-image")
+				expect({ name, ...props(got.inputSchema as Json) }).toEqual({
+					name,
+					...props(want.inputSchema as Json),
+				});
 			expect(got.outputSchema).toBeUndefined(); // a host holding an old one could refuse a correct answer
 		}
 	});
@@ -247,6 +290,25 @@ for (const variant of ["sam3", "fewshot"] as const) {
 		}
 	});
 }
+
+test("add-image describes provider sources, pricing, and GeoJSON support", () => {
+	const tool = interactiveTools(false).find(
+		(candidate) => candidate.name === "add-image",
+	);
+	const sessions = interactiveTools(false).find(
+		(candidate) => candidate.name === "list-sessions",
+	);
+	expect(tool?.description).toContain("provider from list-imagery-sources");
+	expect(tool?.description).toContain("confirm_required/confirmPrice");
+	expect(tool?.description).toContain("over 5 km²");
+	expect(tool?.description).toContain("GeometryCollection");
+	expect(tool?.inputSchema.provider).toBeDefined();
+	expect(tool?.inputSchema.zoom).toBeDefined();
+	expect(tool?.inputSchema.aoi).toBeDefined();
+	expect(sessions?.description).toContain(
+		"MyImagery mosaics or Mapflow basemap providers",
+	);
+});
 
 test("every next is worded as the app worded it", async () => {
 	const cases: { next: unknown; words: string }[] =

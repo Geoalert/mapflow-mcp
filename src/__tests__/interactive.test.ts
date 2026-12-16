@@ -428,6 +428,8 @@ test("the joint instructions describe all four routing paths", () => {
 	expect(text).toContain("Path 3 — Interactive Direct");
 	const path3 = text.slice(text.indexOf("Path 3 — Interactive Direct"));
 	expect(path3).toContain("calculate-cost -> wait for user confirmation");
+	expect(text).toContain("MyImagery mosaics and Mapflow basemap dataProviders");
+	expect(text).toContain("WGS 84 GeoJSON AOI");
 });
 
 test("add-image confirms its credit price and validates confirmPrice", async () => {
@@ -467,6 +469,40 @@ test("add-image confirms its credit price and validates confirmPrice", async () 
 		expect(invalid.isError).toBe(true);
 	}
 	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(1);
+});
+
+test("add-image forwards basemap providers, zoom, and GeoJSON AOIs", async () => {
+	const c = await connect();
+	const aois = [
+		{ type: "Polygon", coordinates: [] },
+		{ type: "MultiPolygon", coordinates: [] },
+		{ type: "Feature", geometry: null, properties: {} },
+		{ type: "FeatureCollection", features: [] },
+		{ type: "GeometryCollection", geometries: [] },
+	];
+	for (const aoi of aois) {
+		const result = await c.callTool({
+			name: "add-image",
+			arguments: { provider: "Mapbox", zoom: 20, aoi },
+		});
+		expect(result.isError).not.toBe(true);
+	}
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((call) => call.body)).toEqual(
+		aois.map((aoi) => ({ provider: "Mapbox", zoom: 20, aoi })),
+	);
+
+	for (const invalid of [
+		{ provider: "x".repeat(121) },
+		{ provider: "Mapbox", zoom: 12 },
+		{ provider: "Mapbox", zoom: 23 },
+		{ provider: "Mapbox", zoom: 18.5 },
+		{ provider: "Mapbox", aoi: [1, 2, 3] },
+	]) {
+		const result = await c.callTool({ name: "add-image", arguments: invalid });
+		expect(result.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(aois.length);
 });
 
 test("image-status of an upload is its own route; start-session's cards are filled in", async () => {

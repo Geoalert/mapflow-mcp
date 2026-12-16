@@ -212,7 +212,7 @@ export function createServer(
 	);
 	register(
 		"list-imagery-sources",
-		"List available imagery providers, zoom levels and prices.",
+		"List Mapflow basemap dataProviders, zoom levels and prices; use a provider name with Interactive add-image or start-processing.",
 		empty,
 		z.object({ imagerySources: z.array(mapflowDataProviderSchema) }),
 		async (_, e) => ({ imagerySources: await client(e).getImagerySources() }),

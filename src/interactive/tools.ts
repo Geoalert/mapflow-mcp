@@ -126,7 +126,7 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			name: "list-sessions",
 			title: "Interactive: List sessions",
 			description:
-				"Your sessions: images made from your MyImagery mosaics, each one mosaic cut to an area (start-session and the\n    other tools take their names), newest first; the models, your saved configs, and what is left of your day. The user\n    sees them on a card in the chat (claude.ai, ChatGPT); a click on one an agent worked on opens its live page.",
+				"Your sessions: images made from your MyImagery mosaics or Mapflow basemap providers, each cut to an area\n    (start-session and the other tools take their names), newest first; the models, your saved configs, and what is\n    left of your day. The user sees them on a card in the chat (claude.ai, ChatGPT); a click on one an agent worked on\n    opens its live page.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -215,7 +215,7 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			name: "add-image",
 			title: "Interactive: Make a session image",
 			description:
-				"Makes a session image: your mosaic cut to the area, or a processing's mosaic and area (one of your sessions of\n    the day), for kinds of objects your Mapflow models don't cover (one made for the kind runs as a processing\n    instead), or to polish a processing's result. Follow with image-status until it is ready, then start-session.",
+				"Make a session image from a MyImagery mosaic (mosaic), a Mapflow basemap dataProvider (provider from list-imagery-sources, with optional zoom), or a processing run on either source (processing). A provider session charges compute and provider data credits upfront and uses the confirm_required/confirmPrice flow. Processing results from either source can be polished; if the processing area is over 5 km², pass a representative aoi of no more than 5 km² within it. aoi accepts [west, south, east, north], view-mosaic cells (e.g. B2:D4), or WGS 84 GeoJSON objects: Polygon, MultiPolygon, Feature, FeatureCollection, or GeometryCollection. Follow with image-status until ready, then start-session.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -227,12 +227,32 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.string()
 					.max(64)
 					.optional()
-					.describe("A mosaic's id, from list-mosaics"),
-				aoi: z
-					.union([z.array(z.number()), z.string()])
+					.describe("A mosaic's id, from list-mosaics (or provider instead)"),
+				provider: z
+					.string()
+					.max(120)
 					.optional()
 					.describe(
-						'The area of interest: cells of view-mosaic\'s picture of the same region ("B2:D4"), or [west, south, east, north] in degrees',
+						"A Mapflow basemap dataProvider name from list-imagery-sources (e.g. Mapbox, arcgis_world_imagery, CG_mosaic_2023), instead of a mosaic; provider imagery is charged upfront with session compute",
+					),
+				zoom: z
+					.number()
+					.int()
+					.min(13)
+					.max(22)
+					.optional()
+					.describe(
+						"With provider: the zoom to fetch its imagery at (default 18, or the provider's nearest)",
+					),
+				aoi: z
+					.union([
+						z.array(z.number()).min(4).max(4),
+						z.string(),
+						z.record(z.string(), z.unknown()),
+					])
+					.optional()
+					.describe(
+						'The area of interest: [west, south, east, north] in degrees, cells of view-mosaic\'s picture of the same region ("B2:D4"), or WGS 84 GeoJSON as an object (Polygon, MultiPolygon, Feature, FeatureCollection or GeometryCollection)',
 					),
 				region: z
 					.array(z.number())
@@ -248,7 +268,7 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(64)
 					.optional()
 					.describe(
-						"A Mapflow processing's id: a session over its mosaic and area, to polish its result (with aoi, a part of it)",
+						"A Mapflow processing's id, run on MyImagery or a basemap dataProvider: makes a session over its imagery and area so you can polish its result; if its area is over 5 km², pass a representative aoi of no more than 5 km² within it",
 					),
 				confirmPrice: z
 					.number()

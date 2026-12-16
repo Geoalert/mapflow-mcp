@@ -35,7 +35,7 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"list-sessions-local": () =>
 		'start-session(image=<an image>, copyQuery={"config": <a saved config\'s name>}) starts from a config; publish(config=...) makes its WD, start-processing runs it over an image',
 	"list-sessions": () =>
-		"start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from the user's MyImagery (list-mosaics)",
+		"start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from a MyImagery mosaic (list-mosaics) or a Mapflow basemap dataProvider (list-imagery-sources)",
 	"list-images": () =>
 		"the user sees these on the card in the chat (claude.ai, ChatGPT), each image's preview under its mosaic; a click on an image or a mosaic opens its map to pick the area on, whose “Use this area” writes the mosaic and the area into the chat for add-image(mosaic, aoi). Where no card shows, view-mosaic. The sessions already made from them: list-sessions",
 	"list-images-empty": () =>

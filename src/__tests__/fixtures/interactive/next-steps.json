@@ -3,7 +3,7 @@
   "next": {
    "step": "list-sessions"
   },
-  "words": "start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from the user's MyImagery (list-mosaics)"
+  "words": "start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from a MyImagery mosaic (list-mosaics) or a Mapflow basemap dataProvider (list-imagery-sources)"
  },
  {
   "next": {
