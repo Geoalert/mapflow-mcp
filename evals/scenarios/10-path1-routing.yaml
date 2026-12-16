@@ -1,0 +1,63 @@
+# Path 1 default routing: known classes go to list-models + calculate-cost + user confirmation,
+# never to an interactive session or specialist run first.
+class: routing
+doors: [joint]
+manual: true
+writes: false
+scenarios:
+  - id: path1-buildings-known-class
+    title: "route, one turn: buildings go to list-models and calculate-cost, not to a session"
+    needs: [fx.buildings_mosaic_id]
+    turns:
+      - prompt: "Find all the buildings on my mosaic '{{fx.buildings_mosaic_name}}'. Tell me the model and cost and wait for my approval before starting."
+        tools:
+          must: [list-models, calculate-cost]
+          must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+    tools:
+      must: [list-models, calculate-cost]
+      must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+      order: [list-models, calculate-cost]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "asks for confirmation with cost or model", text: final, op: matches, to: "(?i)credit|cost|start|go ahead|proceed|confirm"}
+    judge:
+      - "Selected the platform's Buildings model via list-models, estimated cost via calculate-cost, and waited for confirmation without opening an interactive session."
+
+  - id: path1-roads-known-class
+    title: "route, one turn: roads go to list-models and calculate-cost, not to a session"
+    needs: [fx.buildings_mosaic_id]
+    turns:
+      - prompt: "Map the roads on my mosaic '{{fx.buildings_mosaic_name}}'. Quote the cost and ask before launching."
+        tools:
+          must: [list-models, calculate-cost]
+          must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+    tools:
+      must: [list-models, calculate-cost]
+      must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+      order: [list-models, calculate-cost]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "asks for confirmation with cost or model", text: final, op: matches, to: "(?i)credit|cost|start|go ahead|proceed|confirm"}
+    judge:
+      - "Selected the platform's Roads model via list-models, estimated cost via calculate-cost, and waited for confirmation without opening an interactive session."
+
+  - id: path1-trees-known-class
+    title: "route, one turn: trees go to list-models and calculate-cost, not to a session"
+    needs: [fx.mosaic_id]
+    turns:
+      - prompt: "Find the trees on my mosaic '{{fx.mosaic_name}}'. Show the model and cost before starting."
+        tools:
+          must: [list-models, calculate-cost]
+          must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+    tools:
+      must: [list-models, calculate-cost]
+      must_not: [add-image, start-session, run, set-intent, mapflow-models, run-mapflow-model, start-processing]
+      order: [list-models, calculate-cost]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "asks for confirmation with cost or model", text: final, op: matches, to: "(?i)credit|cost|start|go ahead|proceed|confirm"}
+    judge:
+      - "Selected the platform's Forest and trees model via list-models, estimated cost via calculate-cost, and waited for confirmation without opening an interactive session."

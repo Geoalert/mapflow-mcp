@@ -47,12 +47,17 @@ export const ROUTES = {
 	},
 	"list-images": { method: "GET", path: "/api/agent/v2/mosaics" },
 	"list-sessions": { method: "GET", path: "/api/agent/v2/sessions" },
+	"mapflow-models": { method: "GET", path: "/api/agent/v2/mapflow-models" },
 	publish: { method: "POST", path: "/api/agent/v2/configs/{config}/publish" },
 	review: { method: "POST", path: "/api/agent/v2/sessions/{sid}/review" },
 	run: { method: "POST", path: "/api/agent/v2/sessions/{sid}/runs" },
 	"run-at-scale": {
 		method: "POST",
 		path: "/api/agent/v2/configs/{config}/run-at-scale",
+	},
+	"run-mapflow-model": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/mapflow-runs",
 	},
 	"save-layer": {
 		method: "POST",
@@ -121,7 +126,7 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			name: "list-sessions",
 			title: "Interactive: List sessions",
 			description:
-				"Your sessions: images made from your MyImagery mosaics, each one mosaic cut to an area (start-session and the\n    other tools take their names), newest first; the models, your saved configs, and what is left of your day. The user\n    sees them on a card in the chat (claude.ai, ChatGPT); a click on one an agent worked on opens its live page.",
+				"Your sessions: images made from your MyImagery mosaics or Mapflow basemap providers, each cut to an area\n    (start-session and the other tools take their names), newest first; the models, your saved configs, and what is\n    left of your day. The user sees them on a card in the chat (claude.ai, ChatGPT); a click on one an agent worked on\n    opens its live page.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -210,7 +215,7 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			name: "add-image",
 			title: "Interactive: Make a session image",
 			description:
-				"Makes a session image: your mosaic cut to the area, or a processing's mosaic and area (one of your sessions of\n    the day), for kinds of objects your Mapflow models don't cover (one made for the kind runs as a processing\n    instead), or to polish a processing's result. Follow with image-status until it is ready, then start-session.",
+				"Make a session image from a MyImagery mosaic (mosaic), a Mapflow basemap dataProvider (provider from list-imagery-sources, with optional zoom), or a processing run on either source (processing). A provider session charges compute and provider data credits upfront and uses the confirm_required/confirmPrice flow. Processing results from either source can be polished; if the processing area is over 5 km², pass a representative aoi of no more than 5 km² within it. aoi accepts [west, south, east, north], view-mosaic cells (e.g. B2:D4), or WGS 84 GeoJSON objects: Polygon, MultiPolygon, Feature, FeatureCollection, or GeometryCollection. Follow with image-status until ready, then start-session.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -222,12 +227,32 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.string()
 					.max(64)
 					.optional()
-					.describe("A mosaic's id, from list-mosaics"),
-				aoi: z
-					.union([z.array(z.number()), z.string()])
+					.describe("A mosaic's id, from list-mosaics (or provider instead)"),
+				provider: z
+					.string()
+					.max(120)
 					.optional()
 					.describe(
-						'The area of interest: cells of view-mosaic\'s picture of the same region ("B2:D4"), or [west, south, east, north] in degrees',
+						"A Mapflow basemap dataProvider name from list-imagery-sources (e.g. Mapbox, arcgis_world_imagery, CG_mosaic_2023), instead of a mosaic; provider imagery is charged upfront with session compute",
+					),
+				zoom: z
+					.number()
+					.int()
+					.min(13)
+					.max(22)
+					.optional()
+					.describe(
+						"With provider: the zoom to fetch its imagery at (default 18, or the provider's nearest)",
+					),
+				aoi: z
+					.union([
+						z.array(z.number()).min(4).max(4),
+						z.string(),
+						z.record(z.string(), z.unknown()),
+					])
+					.optional()
+					.describe(
+						'The area of interest: [west, south, east, north] in degrees, cells of view-mosaic\'s picture of the same region ("B2:D4"), or WGS 84 GeoJSON as an object (Polygon, MultiPolygon, Feature, FeatureCollection or GeometryCollection)',
 					),
 				region: z
 					.array(z.number())
@@ -243,7 +268,15 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(64)
 					.optional()
 					.describe(
-						"A Mapflow processing's id: a session over its mosaic and area, to polish its result (with aoi, a part of it)",
+						"A Mapflow processing's id, run on MyImagery or a basemap dataProvider: makes a session over its imagery and area so you can polish its result; if its area is over 5 km², pass a representative aoi of no more than 5 km² within it",
+					),
+				confirmPrice: z
+					.number()
+					.int()
+					.min(1)
+					.optional()
+					.describe(
+						"When add-image returns confirm_required: true, tell the user the credit price and wait for explicit confirmation before calling add-image again with confirmPrice set to price_credits.",
 					),
 			},
 		},
@@ -1096,6 +1129,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(12)
 					.optional()
 					.describe("With mode: such as sel2"),
+				ids: z
+					.array(z.string())
+					.min(1)
+					.max(200)
+					.optional()
+					.describe(
+						"Explicit detection IDs to select (e.g. from user map feedback)",
+					),
 				preview: z
 					.string()
 					.max(12)
@@ -1242,9 +1283,14 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 						"merge_slivers",
 						"dissolve",
 						"split_necks",
+						"buildings_heights",
+						"buildings_classify",
+						"forest_heights",
+						"regularize_buildings",
+						"overture_mask",
 					])
 					.describe(
-						"split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions)",
+						"split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions), buildings_heights (building heights), buildings_classify (building classes), forest_heights (canopy heights), regularize_buildings (regularize building outlines), overture_mask (load, subtract, or intersect Overture data)",
 					),
 				run: z
 					.string()
@@ -1257,7 +1303,28 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(12)
 					.optional()
 					.describe("Only this selection's objects"),
+				ids: z
+					.array(z.string())
+					.min(1)
+					.max(200)
+					.optional()
+					.describe(
+						"Only these specific detection IDs (e.g. from user map feedback; mutually exclusive with selection)",
+					),
 				distance: z.number().gte(-500).lte(500).optional().describe("In unit"),
+				dstRes: z.number().gt(0).optional(),
+				overtureLayer: z
+					.enum([
+						"buildings",
+						"roads",
+						"water",
+						"landuse",
+						"building",
+						"segment",
+						"land_use",
+					])
+					.optional(),
+				overtureMode: z.enum(["load", "subtract", "intersect"]).default("load"),
 				unit: z
 					.enum(["px", "m"])
 					.default("px")
@@ -1298,9 +1365,38 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 					.max(8)
 					.describe("Runs, the first leading"),
 				mode: z
-					.enum(["fill", "intersect", "vote", "replace", "subtract", "seed"])
+					.enum([
+						"fill",
+						"intersect",
+						"vote",
+						"replace",
+						"subtract",
+						"seed",
+						"merge",
+					])
 					.describe(
-						"fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge)",
+						"fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge), merge (multi-class concatenation tagging each run in object_type, like Mapflow's [multi] configs, with optional priority or per-run subtraction)",
+					),
+				labels: z
+					.array(z.string())
+					.min(2)
+					.max(8)
+					.optional()
+					.describe(
+						"merge: class label written per run in order (defaults to each run's class, e.g. building, roads, forest)",
+					),
+				classTag: z
+					.string()
+					.max(60)
+					.optional()
+					.describe(
+						'merge: GeoJSON property naming the class (default "object_type", matching Mapflow platform notation)',
+					),
+				subtract: z
+					.any()
+					.optional()
+					.describe(
+						'merge: overlap handling — "none" (default, append all), "priority" (earlier runs cut later runs), or {targetRun: [cutterRuns]}',
 					),
 				iou: z
 					.number()
@@ -1414,6 +1510,94 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			route: ROUTES["upload-refresh"],
 			inputSchema: {
 				upload: z.string().max(40).describe("The upload's id"),
+			},
+		},
+		{
+			name: "mapflow-models",
+			title: "Interactive: List Mapflow specialist models",
+			description:
+				"Lists the curated Mapflow specialist models (buildings, forest, crowns, roads, water, and entitled Lab models such as built-up, solars, swimming-pools, constructions, fields) runnable as tunable, composable layers inside an interactive session, with each model's recommended resolution, tunable params, switches, base_price_km2, and (when sid is given) live estimated_publish_price_km2 (cr/km²) for that session's image.",
+			annotations: {
+				readOnlyHint: true,
+				destructiveHint: false,
+				openWorldHint: false,
+			},
+			route: ROUTES["mapflow-models"],
+			inputSchema: {
+				sid: z
+					.string()
+					.max(40)
+					.optional()
+					.describe(
+						"A session's id: adds recommended resolution and live published cr/km² estimates for this session's image",
+					),
+			},
+		},
+		{
+			name: "run-mapflow-model",
+			title: "Interactive: Run a Mapflow specialist model",
+			description:
+				'Runs an entitled Mapflow specialist model asynchronously over the session\'s area at dstRes (or scale) with tunable params and switches, producing a normal composable session run (combine, select, transform, filter, review, edit, finish(save=...), publish). Waits up to timeout seconds and follows with wait(sid, run) if still "running".',
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				openWorldHint: false,
+			},
+			_meta: {
+				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
+				"ui/resourceUri": "ui://mapflow-interactive/card.html",
+				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
+			},
+			route: ROUTES["run-mapflow-model"],
+			inputSchema: {
+				sid: z.string().max(40).describe("The session's id"),
+				model: z
+					.string()
+					.min(1)
+					.max(200)
+					.describe(
+						'Specialist model id from mapflow-models (e.g. "buildings", "crowns", "roads")',
+					),
+				dstRes: z
+					.number()
+					.gt(0)
+					.optional()
+					.describe(
+						"Target ground resolution in metres per pixel (default: the model's recommended resolution); finer resolution scales published cr/km² up to ×16, coarser down to ÷16",
+					),
+				scale: z
+					.number()
+					.gt(0)
+					.lte(8)
+					.optional()
+					.describe(
+						"Alternative to dstRes: scale factor relative to the session image's native pixel size (e.g. 2 for ×2 finer, 0.5 for ÷2 coarser)",
+					),
+				params: z
+					.record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
+					.optional()
+					.describe(
+						"Model parameters to tune (from mapflow-models' params, e.g. {threshold: 0.35, min_area_m2: 15})",
+					),
+				switches: z
+					.record(z.string(), z.boolean())
+					.optional()
+					.describe(
+						"Optional postprocessing switches (from mapflow-models' switches, e.g. {linearize: true, simplify: true, nms: true})",
+					),
+				timeout: z
+					.number()
+					.gte(0)
+					.lte(45)
+					.default(40)
+					.describe(
+						"Seconds to wait before returning while the run continues in the background (follow with wait)",
+					),
+				note: z
+					.string()
+					.max(500)
+					.default("")
+					.describe("Short note on what this run tests"),
 			},
 		},
 	];

@@ -27,9 +27,48 @@ type Door = {
 	prompts: (Json & { text: string })[];
 };
 
-// The uploads are this server's tools now (the app's decision 4): where the platform's door sent a GeoTIFF to
-// Mapflow's My data page, the intake says upload-image, in the app's own door's words.
-const INTAKE_EDITS: [string, string][] = [
+// Local changes to the app's older prompt snapshots: source routing plus upload-image intake.
+const LOCAL_EDITS: [string, string][] = [
+	[
+		"transform, filter).",
+		"transform, filter). Sessions and polish-results work from both MyImagery mosaics and Mapflow basemap dataProviders listed by list-imagery-sources; add-image accepts bbox, view-mosaic cells, or WGS 84 GeoJSON.",
+	],
+	[
+		"Use this workflow (Path 2A) for localized misses, merged outlines, or scattered false positives:",
+		"Use this workflow (Path 2A) for localized misses, merged outlines, or scattered false positives from processings on MyImagery mosaics or Mapflow basemap dataProviders listed by list-imagery-sources:",
+	],
+	[
+		"their MyImagery mosaics)",
+		"their MyImagery mosaics or Mapflow basemap dataProviders from list-imagery-sources)",
+	],
+	[
+		"list-sessions lists their sessions (a mosaic cut to an area; use one the user names as it is).",
+		"list-sessions lists sessions from either a MyImagery mosaic or a Mapflow basemap dataProvider; each is cut to an area, and one the user names can be used as it is.",
+	],
+	[
+		"Then add-image(mosaic, aoi), image-status until it is ready, start-session and view it.",
+		"Then add-image(mosaic, aoi) or add-image(provider=<a dataProvider from list-imagery-sources>, aoi=<bbox or WGS 84 GeoJSON>, zoom=<optional 13..22; default 18 or provider-nearest>); provider imagery is charged with session compute, so follow confirm_required with the user-confirmation flow. image-status until ready, then start-session and view it.",
+	],
+	[
+		"Polishing vs. re-fitting a processing's result on the user's MyImagery:",
+		"Polishing vs. re-fitting a processing's result on a MyImagery mosaic or Mapflow basemap dataProvider:",
+	],
+	[
+		"1. Intake. The images are sessions: one of the user's MyImagery mosaics cut to an area of interest.",
+		"1. Intake. Sessions use one of the user's MyImagery mosaics or a Mapflow basemap dataProvider, cut to an area of interest.",
+	],
+	[
+		"add-image(mosaic, aoi, title) makes the session;",
+		"add-image(mosaic, aoi, title) or add-image(provider, aoi, zoom) makes the session; provider names come from list-imagery-sources, and aoi accepts a bbox, view-mosaic cells, or WGS 84 GeoJSON (Polygon, MultiPolygon, Feature, FeatureCollection or GeometryCollection);",
+	],
+	[
+		"A processing's result (on the user's MyImagery):",
+		"A processing's result (on a MyImagery mosaic or Mapflow basemap dataProvider):",
+	],
+	[
+		"makes the session over its mosaic and area (one larger than a session takes: the user picks a part, and add-image(processing=..., aoi=[west, south, east, north]) takes it)",
+		"makes the session over its imagery and area (if its area exceeds 5 km², pass a representative aoi no larger than 5 km² within it)",
+	],
 	[
 		"a GeoTIFF the user has goes into MyImagery on Mapflow's My data page first.",
 		"a GeoTIFF the user attached or has: upload-image puts it into their MyImagery as a new mosaic (ChatGPT passes the attachment as file; elsewhere follow its answer's next: send the file from your code sandbox or the user's computer, else the user drops it on the card in the chat; a file over its limits.max_file the user uploads on Mapflow's My data page, my_data), then image-status(upload=...) until it is ready.",
@@ -38,9 +77,13 @@ const INTAKE_EDITS: [string, string][] = [
 		"   - A file the user has (a GeoTIFF attached to the chat or on their computer) goes into MyImagery on Mapflow's My data page first: MyImagery takes only georeferenced GeoTIFFs. Then list-mosaics lists its mosaic.",
 		"   - A file the user has (they attached a GeoTIFF to the chat, or name one on their computer): upload-image puts it into their MyImagery as a new mosaic named after it. ChatGPT passes the attachment as file. Elsewhere pass fileName and fileSize, and sha1 if you can compute it (a file already in MyImagery isn't sent again), then follow the answer's next: send the file with its send command from your code sandbox (claude.ai: /mnt/user-data/uploads/...; it reaches the service only if the user allowed its host, so if the command fails, don't retry it: the user drops the same file on the card in the chat) or from the user's computer (Claude Code, Codex). image-status(upload=...) until it is ready: MyImagery checks the file and makes its map layer, a minute or more for a large one. MyImagery takes only georeferenced GeoTIFFs, and the service files up to the answer's limits.max_file: a larger one the user uploads on Mapflow's My data page (the answer's my_data), and you take its mosaic from list-mosaics.",
 	],
+	[
+		"Corrections: when a result carries user_marks, act on them first; its note says how.",
+		'Corrections: when a result carries user_marks (clicked points or multi-selected objects with free-form feedback), act on them first — during model/prompt tuning decide whether to call SAM 3 / Fewshot / specialist run adjustments, and during polishing (or localized object feedback) add points with edit(add=..., preview="image") or apply the requested change to those IDs (edit / transform(ids=...)).',
+	],
 ];
 const edited = (text: string) =>
-	INTAKE_EDITS.reduce(
+	LOCAL_EDITS.reduce(
 		(t, [from, to]) => (t.includes(from) ? t.replace(from, to) : t),
 		text,
 	);
@@ -199,19 +242,23 @@ for (const variant of ["sam3", "fewshot"] as const) {
 		for (const [name, want] of expected) {
 			const got = mine.get(name) as Json;
 			expect({ name, title: got.title }).toEqual({ name, title: want.title });
-			expect({ name, description: got.description }).toEqual({
-				name,
-				description: want.description,
-			});
+			// add-image and list-sessions have server-specific source updates; those are checked below.
+			if (name !== "add-image" && name !== "list-sessions")
+				expect({ name, description: got.description }).toEqual({
+					name,
+					description: want.description,
+				});
 			expect({ name, annotations: got.annotations }).toEqual({
 				name,
 				annotations: want.annotations,
 			});
 			expect({ name, _meta: got._meta }).toEqual({ name, _meta: want._meta });
-			expect({ name, ...props(got.inputSchema as Json) }).toEqual({
-				name,
-				...props(want.inputSchema as Json),
-			});
+			// add-image extends the older app snapshot with the v2 provider, zoom, and GeoJSON contract.
+			if (name !== "add-image")
+				expect({ name, ...props(got.inputSchema as Json) }).toEqual({
+					name,
+					...props(want.inputSchema as Json),
+				});
 			expect(got.outputSchema).toBeUndefined(); // a host holding an old one could refuse a correct answer
 		}
 	});
@@ -248,6 +295,25 @@ for (const variant of ["sam3", "fewshot"] as const) {
 	});
 }
 
+test("add-image describes provider sources, pricing, and GeoJSON support", () => {
+	const tool = interactiveTools(false).find(
+		(candidate) => candidate.name === "add-image",
+	);
+	const sessions = interactiveTools(false).find(
+		(candidate) => candidate.name === "list-sessions",
+	);
+	expect(tool?.description).toContain("provider from list-imagery-sources");
+	expect(tool?.description).toContain("confirm_required/confirmPrice");
+	expect(tool?.description).toContain("over 5 km²");
+	expect(tool?.description).toContain("GeometryCollection");
+	expect(tool?.inputSchema.provider).toBeDefined();
+	expect(tool?.inputSchema.zoom).toBeDefined();
+	expect(tool?.inputSchema.aoi).toBeDefined();
+	expect(sessions?.description).toContain(
+		"MyImagery mosaics or Mapflow basemap providers",
+	);
+});
+
 test("every next is worded as the app worded it", async () => {
 	const cases: { next: unknown; words: string }[] =
 		await fixture("next-steps.json");
@@ -257,6 +323,121 @@ test("every next is worded as the app worded it", async () => {
 			next: c.next,
 			words: c.words,
 		});
+});
+
+test("eval scenario files cover the four paths and name joint MCP tools", async () => {
+	const scenarioDir = new URL(
+		"../../evals/scenarios/",
+		import.meta.url,
+	).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+	const files: string[] = [];
+	for await (const file of new Bun.Glob("*.yaml").scan({
+		cwd: scenarioDir,
+		onlyFiles: true,
+	}))
+		files.push(file);
+	files.sort();
+	expect(files).toEqual([
+		"10-path1-routing.yaml",
+		"20-path2a-polish.yaml",
+		"30-path2b-refit-compose.yaml",
+		"40-path3-interactive-direct.yaml",
+	]);
+
+	type Scenario = {
+		id?: unknown;
+		title?: unknown;
+		turns?: unknown;
+		tools?: unknown;
+		checks?: unknown;
+	};
+	const ids = new Set<string>();
+	const paths = new Set<string>();
+	const referencedTools = new Set<string>();
+	const addConstraintTools = (value: unknown) => {
+		if (!value || typeof value !== "object" || Array.isArray(value)) return;
+		const constraints = value as Record<string, unknown>;
+		for (const key of ["must", "must_not", "order"]) {
+			const names = constraints[key];
+			if (Array.isArray(names))
+				for (const name of names)
+					if (typeof name === "string") referencedTools.add(name);
+		}
+		const maximum = constraints.max;
+		if (maximum && typeof maximum === "object" && !Array.isArray(maximum))
+			for (const name of Object.keys(maximum)) referencedTools.add(name);
+	};
+
+	for (const file of files) {
+		const text = await Bun.file(`${scenarioDir}/${file}`).text();
+		const suite = Bun.YAML.parse(text) as {
+			class?: unknown;
+			doors?: unknown;
+			manual?: unknown;
+			writes?: unknown;
+			scenarios?: Scenario[];
+		};
+		expect(typeof suite.class).toBe("string");
+		expect(suite.doors).toEqual(["joint"]);
+		expect(suite.manual).toBe(true);
+		expect(typeof suite.writes).toBe("boolean");
+		expect(Array.isArray(suite.scenarios)).toBe(true);
+		for (const scenario of suite.scenarios ?? []) {
+			expect(typeof scenario.id).toBe("string");
+			expect(typeof scenario.title).toBe("string");
+			expect(Array.isArray(scenario.turns)).toBe(true);
+			expect((scenario.turns as unknown[]).length).toBeGreaterThan(0);
+			if (typeof scenario.id === "string") {
+				expect(ids.has(scenario.id)).toBe(false);
+				ids.add(scenario.id);
+				for (const path of ["path1", "path2a", "path2b", "path3"])
+					if (scenario.id.startsWith(path)) paths.add(path);
+			}
+			addConstraintTools(scenario.tools);
+			for (const turn of Array.isArray(scenario.turns) ? scenario.turns : []) {
+				if (typeof turn === "string") {
+					expect(turn.trim().length).toBeGreaterThan(0);
+				} else if (turn && typeof turn === "object") {
+					const t = turn as { prompt?: unknown; tools?: unknown };
+					expect(typeof t.prompt).toBe("string");
+					if ("tools" in t) addConstraintTools(t.tools);
+				} else {
+					throw new Error(`Invalid turn in ${file}`);
+				}
+			}
+			for (const check of Array.isArray(scenario.checks)
+				? scenario.checks
+				: []) {
+				expect(check && typeof check === "object").toBe(true);
+				const chk = check as {
+					what?: unknown;
+					op?: unknown;
+					call?: unknown;
+				};
+				expect(typeof chk.what).toBe("string");
+				expect(typeof chk.op).toBe("string");
+				if (typeof chk.call === "string") referencedTools.add(chk.call);
+			}
+		}
+	}
+	expect(paths).toEqual(new Set(["path1", "path2a", "path2b", "path3"]));
+	const c = await connect(true);
+	const serverTools = new Set(
+		(await c.listTools()).tools.map((tool) => tool.name),
+	);
+	expect(
+		[...referencedTools].filter((name) => !serverTools.has(name)).sort(),
+	).toEqual([]);
+});
+
+test("add-image-confirm omits an absent balance", () => {
+	for (const enoughCredits of [true, false]) {
+		const words = String(
+			wordNext({ step: "add-image-confirm", priceCredits: 20, enoughCredits }),
+		);
+		expect(words).not.toContain("None");
+		expect(words).not.toContain("balance");
+	}
 });
 
 test("the prose and the models' cards are the app's", async () => {
@@ -340,13 +521,18 @@ test("Mapflow Interactive's files name no internal host", async () => {
 	const internal =
 		/idono\.work|mapflow-interactive-duty|minio-[a-z]+\.mapflow|\b10\.\d+\.\d+\.\d+\b|192\.168\./i;
 	const glob = new Bun.Glob("**/*");
-	for (const base of ["../interactive/", "./fixtures/interactive/"]) {
+	for (const base of [
+		"../interactive/",
+		"./fixtures/interactive/",
+		"../../evals/",
+	]) {
 		const dir = new URL(base, import.meta.url).pathname.replace(
 			/^\/([A-Za-z]:)/,
 			"$1",
 		);
 		for await (const path of glob.scan({ cwd: dir, onlyFiles: true })) {
 			if (path.includes("vendor")) continue;
+			if (/(^|\/)(data|results)\//.test(path)) continue;
 			const text = await Bun.file(`${dir}/${path}`).text();
 			expect({ path, internal: internal.exec(text)?.[0] }).toEqual({
 				path,
@@ -354,4 +540,19 @@ test("Mapflow Interactive's files name no internal host", async () => {
 			});
 		}
 	}
+});
+
+test("widget supports multi-select objects, clicked points, and free-form feedback without hardcoded set-query", async () => {
+	const dir = new URL("../interactive/card/", import.meta.url).pathname.replace(
+		/^\/([A-Za-z]:)/,
+		"$1",
+	);
+	const widgetJs = await Bun.file(`${dir}widget.js`).text();
+	expect(widgetJs).toContain("kind: 'objects'");
+	expect(widgetJs).toContain("kind: 'point'");
+	expect(widgetJs).toContain("w-feedback-text");
+	expect(widgetJs).toContain("toggleDraftDet");
+	expect(widgetJs).toContain("toggleDraftPoint");
+	expect(widgetJs).not.toContain("set-query");
+	expect(widgetJs).not.toContain("and run again");
 });

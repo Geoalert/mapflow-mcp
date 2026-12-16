@@ -35,7 +35,7 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"list-sessions-local": () =>
 		'start-session(image=<an image>, copyQuery={"config": <a saved config\'s name>}) starts from a config; publish(config=...) makes its WD, start-processing runs it over an image',
 	"list-sessions": () =>
-		"start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from the user's MyImagery (list-mosaics)",
+		"start-session(image=<a session's name>) works on one as it is, with copyQuery={\"config\": <a saved config's name>} to start from that config; a new session is made from a MyImagery mosaic (list-mosaics) or a Mapflow basemap dataProvider (list-imagery-sources)",
 	"list-images": () =>
 		"the user sees these on the card in the chat (claude.ai, ChatGPT), each image's preview under its mosaic; a click on an image or a mosaic opens its map to pick the area on, whose “Use this area” writes the mosaic and the area into the chat for add-image(mosaic, aoi). Where no card shows, view-mosaic. The sessions already made from them: list-sessions",
 	"list-images-empty": () =>
@@ -66,6 +66,16 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		}
 		return after;
 	},
+	"add-image-confirm": (v) => {
+		const price = str(v.priceCredits);
+		const balance =
+			typeof v.balance === "number"
+				? ` The current balance is ${v.balance} credits.`
+				: "";
+		if (v.enoughCredits === false)
+			return `Tell the user this session costs ${price} credits.${balance} There are not enough credits to start this session; suggest topping up or choosing a smaller area.`;
+		return `Tell the user this session costs ${price} credits.${balance} Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=${price}.`;
+	},
 	"upload-ready": (v) =>
 		`the image is in MyImagery${v.existing ? " already" : ""}, in the mosaic ${pyRepr(v.mosaicName)} (${str(v.mosaicId)}): select-area(mosaic=${pyRepr(v.mosaicId)}) shows the user its map to pick the area on (claude.ai, ChatGPT; elsewhere view-mosaic), then add-image(mosaic, aoi)`,
 	"upload-processing": () =>
@@ -92,11 +102,11 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"fewshot-uses": (v) =>
 		`Two uses, one call each: select(run="${str(v.main)}", other="${str(v.run)}", how="outside") finds ${str(v.main)}'s outlines off this mask, to judge on a sheet; combine(runs=["${str(v.main)}", "${str(v.run)}"], mode="seed") outlines what it adds. Don't judge the mask by its look: one that merges objects or lies over a whole forest did well on the benches. Judge what comes of it`,
 	"mapflow-models": () =>
-		"run one with run-mapflow-model(sid, model, switches) in a session, as a run to compare with the session's other runs; its blocks' switches are on or off as shown unless you set them",
+		"run one with run-mapflow-model(sid, model, dstRes/scale, params, switches) in a session (if still running after timeout, follow with wait(sid, run)); tune dstRes, params, or switches, compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter), verify with sheet/audit, and finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)",
 	"mapflow-models-none": () =>
-		"none runs in a session here: SAM3 and Fewshots are the models",
+		"no Mapflow specialist models are available for this account here: use SAM3 and Fewshots in this session",
 	"run-mapflow-model": () =>
-		"check it as any run (sheet, audit) and compare it with the session's other runs; the user runs it over more imagery as a processing on Mapflow",
+		"check it as any run (sheet, audit) and compare with the session's other runs; tune dstRes, params, or switches or compose with SAM3, Fewshots, or other specialist runs (combine, select, transform, filter); when verified, finish; only if the user wants to run it over more imagery, finish(save=...) -> publish (report estimated_publish_price_km2 cr/km², then calculate-cost and wait for user confirmation before start-processing)",
 	"label-points": (v) =>
 		`label every point from its crop: is the pixel under the crosshair's centre what the intent counts? The crops show nothing of the run, so judge the image alone. Then audit-points(sid, run="${str(v.run)}", audit="${str(v.audit)}", labels={"1": "in", "2": "out", ...}); "unsure" leaves a point out`,
 	"polish-layer": () =>

@@ -266,7 +266,7 @@
       const f = W.state.finished;
       return find(W.run) || (f && find(f.run)) || runs[runs.length - 1];
     }
-    if (W.tool === 'run' && W.run) return find(W.run) || runs[runs.length - 1];
+    if ((W.tool === 'run' || W.tool === 'run-mapflow-model') && W.run) return find(W.run) || runs[runs.length - 1];
     return runs[runs.length - 1];
   }
 
@@ -353,7 +353,7 @@
     map.on('click', (e) => {
       const [x, y] = project(e.latlng);
       if (x < 0 || y < 0 || x > info.width || y > info.height) return;
-      missedPopup(e.latlng, x, y);
+      toggleDraftPoint(Math.round(x), Math.round(y));
     });
   }
 
@@ -415,44 +415,113 @@
     if (shownRun() && shownRun().run !== run.run) return; // another run was picked meanwhile
     layers.runs.clearLayers();
     outlines = new Map();
+    draft.dets = [];
     for (const d of data.detections) {
       const options = {color: GREEN, weight: 2, fillOpacity: 0.08, bubblingMouseEvents: false};
       const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
-      layer.on('click', (e) => detectionPopup(e.latlng, d));
+      layer.on('click', () => toggleDraftDet(d.id));
       layer.addTo(layers.runs);
       outlines.set(d.id, layer);
     }
     styleMarked();
+    renderDraft();
+    renderMarks();
     const legend = $('#w-legend');
     legend.hidden = false;
-    legend.textContent = `${run.run}: ${data.detections.length} outlines · click one that is wrong, or a missed object`;
+    legend.textContent = `${run.run}: ${data.detections.length} outlines · click objects to multi-select, or click the map to mark a point`;
   }
 
-  // --- Marks: click-to-correct --------------------------------------------------------
+  // --- Marks: click points + multi-select objects with free-form feedback -------------
 
   const marks = () => (W.state && W.state.marks) || [];
   const pending = () => marks().filter((m) => !m.seen);
-  const markOf = (detId) => marks().find((m) => m.kind === 'wrong' && m.det === detId);
+  const draft = {dets: [], points: []};
+  const markOf = (detId) => marks().find((m) => (m.kind === 'wrong' && m.det === detId)
+    || (m.kind === 'objects' && Array.isArray(m.dets) && m.dets.includes(detId)));
+
+  function toggleDraftDet(detId) {
+    const i = draft.dets.indexOf(detId);
+    if (i >= 0) draft.dets.splice(i, 1);
+    else draft.dets.push(detId);
+    styleMarked();
+    renderDraft();
+    renderMarks();
+  }
+
+  function toggleDraftPoint(x, y) {
+    draft.points.push([x, y]);
+    styleMarked();
+    renderDraft();
+    renderMarks();
+  }
+
+  function removeDraftPoint(index) {
+    if (index >= 0 && index < draft.points.length) draft.points.splice(index, 1);
+    styleMarked();
+    renderDraft();
+    renderMarks();
+  }
+
+  function clearDraft() {
+    draft.dets = [];
+    draft.points = [];
+    const inp = $('#w-feedback-text');
+    if (inp) inp.value = '';
+    styleMarked();
+    renderDraft();
+    renderMarks();
+  }
 
   function styleMarked() {
+    const selectedSet = new Set(draft.dets);
     for (const [id, layer] of outlines) {
-      const m = markOf(id);
-      layer.setStyle(m ? {color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25}
-        : {color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08});
+      if (selectedSet.has(id)) {
+        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.28});
+      } else {
+        const m = markOf(id);
+        if (m && m.kind === 'wrong') {
+          layer.setStyle({color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25});
+        } else if (m && m.kind === 'objects') {
+          layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22});
+        } else {
+          layer.setStyle({color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08});
+        }
+      }
     }
     layers.marks.clearLayers();
+    // Saved marks from session state
     for (const m of marks()) {
-      if (m.kind === 'missed') {
-        const marker = L.circleMarker(unproject(...m.point_px), {radius: 8, color: '#fff', weight: 2, fillColor: ORANGE,
-                                                                 fillOpacity: 0.9, bubblingMouseEvents: false});
-        marker.bindTooltip(escapeHTML(`${m.id}: missed${m.seen ? ' (the agent has it)' : ''}`));
-        marker.on('click', (e) => markPopup(e.latlng, m));
-        marker.addTo(layers.marks);
-      } else if (!outlines.has(m.det) && m.box) { // a wrong detection of another run: its box
+      if (m.kind === 'missed' || m.kind === 'point') {
+        const pts = m.points_px || (m.point_px ? [m.point_px] : []);
+        const label = m.comment ? `${m.id}: ${m.comment}` : `${m.id}: point`;
+        for (const pt of pts) {
+          const marker = L.circleMarker(unproject(...pt), {radius: 8, color: '#fff', weight: 2, fillColor: ORANGE,
+                                                           fillOpacity: 0.9, bubblingMouseEvents: false});
+          marker.bindTooltip(escapeHTML(`${label}${m.seen ? ' (the agent has it)' : ''}`));
+          marker.on('click', (e) => markPopup(e.latlng, m));
+          marker.addTo(layers.marks);
+        }
+      } else if (m.kind === 'objects') {
+        const anyMissing = (m.dets || []).some((id) => !outlines.has(id));
+        if (anyMissing && Array.isArray(m.boxes)) {
+          for (const b of m.boxes) {
+            L.rectangle(boxBounds(b), {color: YELLOW, weight: 2, dashArray: '5 4', fill: false, interactive: false})
+              .addTo(layers.marks);
+          }
+        }
+      } else if (!outlines.has(m.det) && m.box) { // legacy wrong detection of another run
         L.rectangle(boxBounds(m.box), {color: RED, weight: 2, dashArray: '5 4', fill: false, interactive: false})
           .addTo(layers.marks);
       }
     }
+    // Unsaved draft points (dashed cyan/orange ring; click to remove)
+    draft.points.forEach((pt, idx) => {
+      const marker = L.circleMarker(unproject(...pt), {radius: 9, color: CYAN, weight: 2.5, dashArray: '4 3',
+                                                       fillColor: ORANGE, fillOpacity: 0.75, bubblingMouseEvents: false});
+      marker.bindTooltip(escapeHTML(`Draft point ${px(pt)} · click to remove`));
+      marker.on('click', () => removeDraftPoint(idx));
+      marker.addTo(layers.marks);
+    });
   }
 
   function popup(latlng, ...children) {
@@ -460,27 +529,13 @@
       .openOn(map);
   }
 
-  function detectionPopup(latlng, d) {
-    const m = markOf(d.id);
-    const head = el('div', {}, el('b', {text: d.id}), d.score === null ? '' : ` · score ${fmt(d.score)}`);
-    if (!m) {
-      popup(latlng, head, el('button', {class: 'w-button primary', text: 'Wrong: not what we want',
-                                        onclick: () => { map.closePopup(); addMark({kind: 'wrong', det: d.id}); }}));
-    } else {
-      markPopup(latlng, m, head);
-    }
-  }
-
-  function missedPopup(latlng, x, y) {
-    popup(latlng, el('div', {text: `Image px ${px([x, y])}`}),
-      el('button', {class: 'w-button primary', text: 'An object was missed here',
-                    onclick: () => { map.closePopup(); addMark({kind: 'missed', x, y, run: (shownRun() || {}).run}); }}));
-  }
-
   function markPopup(latlng, m, head = null) {
-    const what = m.kind === 'wrong' ? `${m.det} marked wrong (${m.id})` : `${m.id}: missed at ${px(m.point_px)}`;
+    const pts = m.points_px || (m.point_px ? [m.point_px] : []);
+    const what = m.kind === 'wrong' ? `${m.det} marked wrong (${m.id})`
+      : m.kind === 'objects' ? `${(m.dets || []).join(', ')}: ${m.comment || 'feedback'} (${m.id})`
+      : `${m.id}: ${m.comment || 'point'} at ${pts.map(px).join(', ')}`;
     popup(latlng, head, el('div', {text: what}),
-      m.seen ? el('div', {class: 'w-hint', text: 'The agent has it; correct it in the chat.'})
+      m.seen ? el('div', {class: 'w-hint', text: 'The agent has it; follow up in the chat.'})
         : el('button', {class: 'w-button', text: 'Take back', onclick: () => { map.closePopup(); removeMark(m.id); }}));
   }
 
@@ -495,8 +550,67 @@
       renderMarks();
       styleMarked();
       updateContext();
+      return m;
     } catch (e) {
-      status(`Could not save the mark: ${e.message}`, true);
+      status(`Could not save the feedback: ${e.message}`, true);
+      return null;
+    }
+  }
+
+  async function submitDraft(overrideText = null) {
+    const inp = $('#w-feedback-text');
+    const note = (overrideText !== null ? String(overrideText) : (inp ? inp.value : '')).trim();
+    const run = (shownRun() || {}).run;
+    const saved = [];
+    if (draft.dets.length) {
+      const m = await addMark({kind: 'objects', dets: [...draft.dets], comment: note || 'check these objects', run});
+      if (!m) return false;
+      saved.push(m);
+    }
+    if (draft.points.length) {
+      const body = {kind: 'point', points: draft.points.map(([x, y]) => [x, y]), run};
+      if (note) body.comment = note;
+      const m = await addMark(body);
+      if (!m) return false;
+      saved.push(m);
+    }
+    if (saved.length) {
+      draft.dets = [];
+      draft.points = [];
+      if (inp) inp.value = '';
+      styleMarked();
+      renderDraft();
+      renderMarks();
+    }
+    return saved.length > 0;
+  }
+
+  function renderDraft() {
+    const box = $('#w-draft');
+    if (!box) return;
+    const nObj = draft.dets.length, nPts = draft.points.length;
+    box.hidden = !nObj && !nPts;
+    if (box.hidden) return;
+    const summaryParts = [];
+    if (nObj) {
+      const shown = draft.dets.slice(0, 4).join(', ') + (nObj > 4 ? ` +${nObj - 4}` : '');
+      summaryParts.push(`${plural(nObj, 'object')} (${shown})`);
+    }
+    if (nPts) summaryParts.push(plural(nPts, 'point'));
+    $('#w-draft-summary').textContent = `Selected: ${summaryParts.join(' · ')}`;
+    const chipsEl = $('#w-draft-chips');
+    const chips = nObj
+      ? ['False positives', 'Make larger', 'Simplify', 'Split / merged']
+      : ['Missed object'];
+    chipsEl.replaceChildren(...chips.map((label) => el('button', {
+      type: 'button', class: 'w-chip', text: label,
+      onclick: () => submitDraft(label),
+    })));
+    const inp = $('#w-feedback-text');
+    if (inp) {
+      inp.placeholder = nObj
+        ? 'Feedback on selected objects (e.g. "these are false positives", "make those larger", "simplify")…'
+        : 'Optional note for clicked point(s) (leave blank for missed object)…';
     }
   }
 
@@ -517,11 +631,20 @@
 
   // The marks the agent hasn't got, in words for the model.
   function marksText(list) {
-    const wrong = list.filter((m) => m.kind === 'wrong').map((m) => m.det);
-    const missed = list.filter((m) => m.kind === 'missed').map((m) => px(m.point_px));
     const parts = [];
-    if (wrong.length) parts.push(`these detections are wrong: ${wrong.join(', ')}`);
-    if (missed.length) parts.push(`objects were missed at image px ${missed.join(', ')}`);
+    const wrong = list.filter((m) => m.kind === 'wrong').map((m) => m.det);
+    if (wrong.length) parts.push(`wrong detections: ${wrong.join(', ')}`);
+    for (const m of list) {
+      if (m.kind === 'objects') {
+        const ids = (m.dets || []).join(', ');
+        parts.push(`objects [${ids}]: "${m.comment || 'check these objects'}"`);
+      } else if (m.kind === 'point') {
+        const pts = (m.points_px || (m.point_px ? [m.point_px] : [])).map(px).join(', ');
+        parts.push(`point(s) at image px ${pts}${m.comment ? `: "${m.comment}"` : ''}`);
+      } else if (m.kind === 'missed') {
+        parts.push(`point at image px ${px(m.point_px)}${m.comment ? `: "${m.comment}"` : ''}`);
+      }
+    }
     return parts.join('; ');
   }
 
@@ -536,18 +659,23 @@
     if (key === contextKey) return;
     contextKey = key;
     const handle = (W.state && W.state.handle) || 'this session';
-    const text = list.length ? `On the card of session ${handle} the user marked corrections: ${marksText(list)}. `
-      + 'Act on them before going on: − on the wrong ones (set-query add {"source": "<id>", "sign": "-"}); the wand '
-      + 'at each missed point (wand include [{"x": .., "y": ..}], image px), then + its selection; then run again.' : '';
+    const text = list.length ? `On the card of session ${handle} the user gave map feedback: ${marksText(list)}. `
+      + 'Act on it before going on: during model/prompt tuning (selecting prompts, examples, or parameters), '
+      + 'decide whether to call SAM 3, Fewshot, or specialist run adjustments; during polishing (or for localized '
+      + 'fixes on specific objects), add points directly via edit(add=[[x, y]], preview="image") or apply the '
+      + 'requested change to the selected IDs (edit(delete=...), transform(op=..., ids=...), edit(merge/split/label=...)).' : '';
     host.request('ui/update-model-context', {content: text ? [{type: 'text', text}] : []}).catch(() => {});
   }
 
   async function sendToAgent() {
+    if (draft.dets.length || draft.points.length) {
+      const ok = await submitDraft();
+      if (!ok) return;
+    }
     const list = pending().filter((m) => !W.sent.has(m.id));
     if (!list.length) return;
     const run = shownRun();
-    const text = `I marked ${list.length} correction${list.length > 1 ? 's' : ''} on the map`
-      + `${run ? ` of ${run.run}` : ''}: ${marksText(list)}. Please take them into account and run again.`;
+    const text = `Map feedback${run ? ` on ${run.run}` : ''}: ${marksText(list)}.`;
     try {
       const r = await host.request('ui/message', {role: 'user', content: [{type: 'text', text}]});
       if (r.isError) throw new Error('refused');
@@ -555,7 +683,7 @@
       // claude.ai puts the message into the chat box for the user to send; ChatGPT sends it.
       status(/claude/i.test((W.hostInfo || {}).name || '') ? 'It is in the chat box: press Send.' : 'Sent to the chat.');
     } catch (e) {
-      status(`The chat didn't take it (${e.message}); tell the agent yourself, it also gets the marks with its next `
+      status(`The chat didn't take it (${e.message}); tell the agent yourself, it also gets the feedback with its next `
         + 'tool call.', true);
     }
     renderMarks();
@@ -1423,17 +1551,32 @@
                                                                             onclick: () => openLink(authed(`${base}.${ext}`))}))));
   }
 
+  function markChipText(m) {
+    if (m.kind === 'wrong') return `✕ ${m.det}${m.comment ? `: ${m.comment}` : ' wrong'}`;
+    if (m.kind === 'objects') {
+      const dets = m.dets || [];
+      const head = dets.length <= 2 ? dets.join(', ') : `${dets.slice(0, 2).join(', ')} +${dets.length - 2}`;
+      const note = (m.comment || 'feedback').slice(0, 48);
+      return `◎ ${head}: ${note}`;
+    }
+    const pts = m.points_px || (m.point_px ? [m.point_px] : []);
+    const where = pts.length <= 2 ? pts.map(px).join(', ') : `${px(pts[0])} +${pts.length - 1}`;
+    return `+ ${where}${m.comment ? `: ${m.comment.slice(0, 40)}` : ''}`;
+  }
+
   function renderMarks() {
     const list = marks().slice(-MAX_MARKS_SHOWN);
-    $('#w-mark-list').replaceChildren(...list.map((m) => el('span', {class: `w-mark ${m.kind}`},
-      m.kind === 'wrong' ? `✕ ${m.det} wrong` : `+ missed ${px(m.point_px)}`,
+    $('#w-mark-list').replaceChildren(...list.map((m) => el('span', {class: `w-mark ${m.kind}`, title: m.comment || null},
+      markChipText(m),
       el('span', {class: `w-mark-state${m.seen ? ' seen' : ''}`,
                   text: m.seen ? '✓ agent has it' : W.sent.has(m.id) ? 'sent' : 'new'}),
       m.seen ? null : el('button', {title: 'Take back', text: '×', onclick: () => removeMark(m.id)}))));
     const unsent = pending().filter((m) => !W.sent.has(m.id)).length;
+    const draftCount = (draft.dets.length ? 1 : 0) + (draft.points.length ? 1 : 0);
+    const total = unsent + draftCount;
     const send = $('#w-send');
-    send.disabled = !unsent;
-    send.textContent = unsent ? `Send ${unsent} to the agent` : 'Send to the agent';
+    send.disabled = !total;
+    send.textContent = total ? `Send ${total} to the agent` : 'Send to the agent';
   }
 
   // --- Folding: one open map in the chat ---------------------------------------------
@@ -1582,8 +1725,16 @@
       el('div', {class: 'w-run', id: 'w-run'}),
       el('div', {class: 'w-finished', id: 'w-finished', hidden: true}),
       el('div', {class: 'w-marks'},
-        el('p', {class: 'w-hint', text: 'Click an outline that is wrong, or a place where an object was missed. The agent '
-          + 'gets your marks with its next step; “Send” also writes them into the chat.'}),
+        el('p', {class: 'w-hint', text: 'Click objects to multi-select or click the map to mark points, add feedback, '
+          + 'and press Send (or the agent receives queued feedback on its next step).'}),
+        el('div', {class: 'w-draft', id: 'w-draft', hidden: true},
+          el('div', {class: 'w-draft-head'},
+            el('span', {class: 'w-draft-summary', id: 'w-draft-summary'}),
+            el('button', {type: 'button', class: 'w-button', text: 'Clear', onclick: clearDraft})),
+          el('div', {class: 'w-chips', id: 'w-draft-chips'}),
+          el('form', {class: 'w-draft-form', onsubmit: (e) => { e.preventDefault(); submitDraft(); }},
+            el('input', {type: 'text', class: 'w-feedback-input', id: 'w-feedback-text', maxlength: '500'}),
+            el('button', {type: 'submit', class: 'w-button', text: 'Add'}))),
         el('div', {class: 'w-mark-list', id: 'w-mark-list'}),
         el('div', {class: 'w-send'},
           el('button', {class: 'w-button primary', id: 'w-send', text: 'Send to the agent', disabled: true,
