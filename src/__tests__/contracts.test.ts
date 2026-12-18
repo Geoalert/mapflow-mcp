@@ -340,13 +340,19 @@ test("malformed costs fail closed instead of returning NaN", async () => {
 		}),
 	).rejects.toThrow("unexpected response");
 });
-test("legacy source works; partial source and non-string inference do not", () => {
+test("canonical source works; legacy flat dataProvider and partial source do not", () => {
+	expect(
+		createProcessingRequestSchema.safeParse({
+			...config,
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
+		}).success,
+	).toBe(true);
 	expect(
 		createProcessingRequestSchema.safeParse({
 			...config,
 			dataProvider: { name: "Mapbox", zoom: 18 },
 		}).success,
-	).toBe(true);
+	).toBe(false);
 	expect(createProcessingRequestSchema.safeParse(config).success).toBe(false);
 	expect(
 		calculateCostRequestSchema.safeParse({

@@ -162,7 +162,9 @@ const exampleArg = z.union([
 		source: z.string().max(32).optional(),
 		point: pointArg.optional(),
 		polygon: polygonArg.optional(),
-		sign: z.union([z.literal("+"), z.literal("-"), z.literal(1), z.literal(-1)]).optional(),
+		sign: z
+			.union([z.literal("+"), z.literal("-"), z.literal(1), z.literal(-1)])
+			.optional(),
 		preview: z.string().max(12).optional(),
 	}),
 ]);
@@ -204,10 +206,10 @@ const WRITE_DESTR = {
 	openWorldHint: false,
 };
 
-/** Agent-facing interactive tools (app-only widget RPCs hidden unless includeAppTools=true). */
+/** Agent-facing interactive tools (app-only widget RPCs stay registered with visibility:["app"] unless MAPFLOW_HIDE_APP_TOOLS=1 so claude.ai/ChatGPT chat cards remain functional). */
 export function interactiveTools(
 	fewshot: boolean,
-	includeAppTools = false,
+	includeAppTools = process.env.MAPFLOW_HIDE_APP_TOOLS !== "1",
 ): InteractiveTool[] {
 	const tools: InteractiveTool[] = [
 		// --- Intake & Session Management ---
@@ -243,7 +245,9 @@ export function interactiveTools(
 				aoi: z
 					.union([bbox4, z.string().max(32)])
 					.optional()
-					.describe("Area to check: [w, s, e, n] degrees or cells (e.g. 'B2:D4')."),
+					.describe(
+						"Area to check: [w, s, e, n] degrees or cells (e.g. 'B2:D4').",
+					),
 			},
 		},
 		{
@@ -272,16 +276,31 @@ export function interactiveTools(
 					.max(120)
 					.optional()
 					.describe("Basemap provider name from list-imagery-sources."),
-				zoom: z.int().gte(13).lte(22).optional().describe("Provider zoom (default 18)."),
-				processing: z.string().max(64).optional().describe("Processing UUID to polish."),
+				zoom: z
+					.int()
+					.gte(13)
+					.lte(22)
+					.optional()
+					.describe("Provider zoom (default 18)."),
+				processing: z
+					.string()
+					.max(64)
+					.optional()
+					.describe("Processing UUID to polish."),
 				aoi: aoiInput
 					.optional()
-					.describe("[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²)."),
+					.describe(
+						"[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²).",
+					),
 				geometryId: z
 					.uuid()
 					.optional()
-					.describe("Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi."),
-				region: bbox4.optional().describe("view-mosaic region when aoi is cells."),
+					.describe(
+						"Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi.",
+					),
+				region: bbox4
+					.optional()
+					.describe("view-mosaic region when aoi is cells."),
 			},
 		},
 		{
@@ -292,13 +311,22 @@ export function interactiveTools(
 			annotations: { ...WRITE_DESTR, openWorldHint: false },
 			route: ROUTES["add-image"],
 			inputSchema: {
-				mosaic: z.string().max(64).optional().describe("Mosaic UUID from list-mosaics."),
+				mosaic: z
+					.string()
+					.max(64)
+					.optional()
+					.describe("Mosaic UUID from list-mosaics."),
 				provider: z
 					.string()
 					.max(120)
 					.optional()
 					.describe("Basemap provider from list-imagery-sources."),
-				zoom: z.int().gte(13).lte(22).optional().describe("Provider zoom (default 18)."),
+				zoom: z
+					.int()
+					.gte(13)
+					.lte(22)
+					.optional()
+					.describe("Provider zoom (default 18)."),
 				processing: z
 					.string()
 					.max(64)
@@ -306,18 +334,30 @@ export function interactiveTools(
 					.describe("Existing processing UUID (uses its imagery and area)."),
 				aoi: aoiInput
 					.optional()
-					.describe("[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²)."),
+					.describe(
+						"[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²).",
+					),
 				geometryId: z
 					.uuid()
 					.optional()
-					.describe("Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi."),
-				region: bbox4.optional().describe("view-mosaic region when aoi is cells."),
-				title: z.string().max(120).optional().describe("Short label for the session."),
+					.describe(
+						"Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi.",
+					),
+				region: bbox4
+					.optional()
+					.describe("view-mosaic region when aoi is cells."),
+				title: z
+					.string()
+					.max(120)
+					.optional()
+					.describe("Short label for the session."),
 				confirmPrice: z
 					.int()
 					.gte(1)
 					.optional()
-					.describe("Confirmed price_credits from quote-image / confirm_required."),
+					.describe(
+						"Confirmed price_credits from quote-image / confirm_required.",
+					),
 			},
 		},
 		{
@@ -338,14 +378,23 @@ export function interactiveTools(
 					.max(40)
 					.optional()
 					.describe("Upload token returned by upload-image."),
-				model: z.string().max(32).optional().describe("Model name for encoding progress."),
-				preview: z.boolean().default(false).describe("Include overview picture."),
+				model: z
+					.string()
+					.max(32)
+					.optional()
+					.describe("Model name for encoding progress."),
+				preview: z
+					.boolean()
+					.default(false)
+					.describe("Include overview picture."),
 				waitSeconds: z
 					.number()
 					.gte(0)
 					.lte(30)
 					.default(15)
-					.describe("Wait up to N seconds (0..30, default 15) for ready state."),
+					.describe(
+						"Wait up to N seconds (0..30, default 15) for ready state.",
+					),
 			},
 		},
 		{
@@ -360,13 +409,21 @@ export function interactiveTools(
 				image: z
 					.string()
 					.max(200)
-					.describe("Session image handle (.vrt) from add-image or list-sessions (NOT a mosaic UUID)."),
+					.describe(
+						"Session image handle (.vrt) from add-image or list-sessions (NOT a mosaic UUID).",
+					),
 				model: z
 					.string()
 					.max(32)
 					.optional()
-					.describe('Initial model: "sam3" (default, countable objects) or "fewshot" (regions/textures). Specialists run via run-mapflow-model in any session.'),
-				intent: z.string().max(500).optional().describe("Initial task description."),
+					.describe(
+						'Initial model: "sam3" (default, countable objects) or "fewshot" (regions/textures). Specialists run via run-mapflow-model in any session.',
+					),
+				intent: z
+					.string()
+					.max(500)
+					.optional()
+					.describe("Initial task description."),
 				copyQuery: z
 					.strictObject({
 						session: z.string().max(40).optional(),
@@ -374,7 +431,9 @@ export function interactiveTools(
 						config: z.string().max(200).optional(),
 					})
 					.optional()
-					.describe('Copy a query from {config:"name"} or {session:"s4", run:"r3"}.'),
+					.describe(
+						'Copy a query from {config:"name"} or {session:"s4", run:"r3"}.',
+					),
 			},
 		},
 		{
@@ -386,8 +445,13 @@ export function interactiveTools(
 			route: ROUTES["set-intent"],
 			inputSchema: {
 				sid: sidField(),
-				text: z.string().max(1000).describe("Agreed interpretation and stopping criteria."),
-				aoiBox: boxArg.optional().describe("AOI box [x0,y0,x1,y1] or grid cells ('B2:D4')."),
+				text: z
+					.string()
+					.max(1000)
+					.describe("Agreed interpretation and stopping criteria."),
+				aoiBox: boxArg
+					.optional()
+					.describe("AOI box [x0,y0,x1,y1] or grid cells ('B2:D4')."),
 				aoiPolygon: polygonArg.optional().describe("AOI polygon [[x,y], ...]."),
 				clearAoi: z.boolean().default(false),
 				preview: previewField(),
@@ -420,12 +484,16 @@ export function interactiveTools(
 					.string()
 					.min(1)
 					.max(200)
-					.describe('Specialist slug from mapflow-models (e.g. "crowns", "buildings", "roads", "water", "solars").'),
+					.describe(
+						'Specialist slug from mapflow-models (e.g. "crowns", "buildings", "roads", "water", "solars").',
+					),
 				dstRes: z
 					.number()
 					.gt(0)
 					.optional()
-					.describe("Target resolution m/px (default: model's recommended_res_m). Mutually exclusive with scale."),
+					.describe(
+						"Target resolution m/px (default: model's recommended_res_m). Mutually exclusive with scale.",
+					),
 				scale: z
 					.number()
 					.gt(0)
@@ -441,18 +509,24 @@ export function interactiveTools(
 				switches: z
 					.record(z.string(), z.boolean())
 					.optional()
-					.describe("Optional postprocessing switches from mapflow-models (e.g. {simplify:true, linearize:true})."),
+					.describe(
+						"Optional postprocessing switches from mapflow-models (e.g. {simplify:true, linearize:true}).",
+					),
 				timeout: z
 					.preprocess(
 						(v) =>
-							typeof v === "number" && Number.isFinite(v)
-								? Math.min(45, Math.max(0, v))
-								: v,
+							typeof v === "number" && Number.isFinite(v) && v > 45 ? 45 : v,
 						z.number().gte(0).lte(45),
 					)
 					.default(40)
-					.describe("Wait up to N seconds (max 45; higher values clamp to 45)."),
-				note: z.string().max(500).default("").describe("Short note on what this run tests."),
+					.describe(
+						"Wait up to N seconds (max 45; higher values clamp to 45).",
+					),
+				note: z
+					.string()
+					.max(500)
+					.default("")
+					.describe("Short note on what this run tests."),
 			},
 		},
 		{
@@ -468,30 +542,43 @@ export function interactiveTools(
 				model: z
 					.enum(fewshot ? ["sam3", "fewshot"] : ["sam3"])
 					.optional()
-					.describe('Switch model: "sam3" (texts+outlines) or "fewshot" (+ and - examples, no texts).'),
+					.describe(
+						'Switch model: "sam3" (texts+outlines) or "fewshot" (+ and - examples, no texts).',
+					),
 				texts: z
 					.array(z.string().max(80))
 					.max(10)
 					.optional()
-					.describe("SAM3 plain 1-2 word nouns (e.g. ['shipping container', 'container'])."),
+					.describe(
+						"SAM3 plain 1-2 word nouns (e.g. ['shipping container', 'container']).",
+					),
 				add: z
 					.array(exampleArg)
 					.max(50)
 					.optional()
-					.describe('Examples to add: "w1", "r2.5", "-r2.5", or {point:[x,y], sign:"+"|"-"} (Fewshot), or {polygon:[[x,y],...], sign:"+"}.'),
-				remove: z.array(z.string().max(16)).optional().describe("Example ids to remove."),
+					.describe(
+						'Examples to add: "w1", "r2.5", "-r2.5", or {point:[x,y], sign:"+"|"-"} (Fewshot), or {polygon:[[x,y],...], sign:"+"}.',
+					),
+				remove: z
+					.array(z.string().max(16))
+					.optional()
+					.describe("Example ids to remove."),
 				thr: z
 					.number()
 					.gte(0.05)
 					.lte(0.99)
 					.optional()
-					.describe("Score threshold (SAM3 default 0.5; Fewshot narrow band 0.48-0.55, move by 0.01-0.02!)."),
+					.describe(
+						"Score threshold (SAM3 default 0.5; Fewshot narrow band 0.48-0.55, move by 0.01-0.02!).",
+					),
 				scale: z
 					.number()
 					.gt(0)
 					.lte(4)
 					.optional()
-					.describe("Scale from start-session scales (0.25, 0.5, 1, 2; use 0.25/0.5 for large objects >40m, 1/2 for normal/small)."),
+					.describe(
+						"Scale from start-session scales (0.25, 0.5, 1, 2; use 0.25/0.5 for large objects >40m, 1/2 for normal/small).",
+					),
 				maskThr: z
 					.number()
 					.gte(0.05)
@@ -502,11 +589,24 @@ export function interactiveTools(
 					.string()
 					.max(16)
 					.optional()
-					.describe("Revert query to a previous run id (e.g. 'r2') before applying changes."),
-				branch: z.string().max(40).optional().describe("Optional branch label."),
+					.describe(
+						"Revert query to a previous run id (e.g. 'r2') before applying changes.",
+					),
+				branch: z
+					.string()
+					.max(40)
+					.optional()
+					.describe("Optional branch label."),
 				preview: previewField(),
-				overview: z.boolean().default(true).describe("Return overview picture."),
-				note: z.string().max(300).default("").describe("Short note on what this run tests."),
+				overview: z
+					.boolean()
+					.default(true)
+					.describe("Return overview picture."),
+				note: z
+					.string()
+					.max(300)
+					.default("")
+					.describe("Short note on what this run tests."),
 				...(fewshot
 					? {
 							r: z
@@ -514,7 +614,9 @@ export function interactiveTools(
 								.gte(0)
 								.lte(10)
 								.optional()
-								.describe("Fewshot click brush radius in 7px cells (default 2; use 0-1 for small objects)."),
+								.describe(
+									"Fewshot click brush radius in 7px cells (default 2; use 0-1 for small objects).",
+								),
 							minSize: z
 								.int()
 								.gte(1)
@@ -542,9 +644,7 @@ export function interactiveTools(
 				timeout: z
 					.preprocess(
 						(v) =>
-							typeof v === "number" && Number.isFinite(v)
-								? Math.min(45, Math.max(0, v))
-								: v,
+							typeof v === "number" && Number.isFinite(v) && v > 45 ? 45 : v,
 						z.number().gte(0).lte(45),
 					)
 					.default(45)
@@ -613,11 +713,20 @@ export function interactiveTools(
 						z.record(z.string(), z.array(z.string())),
 					])
 					.optional()
-					.describe('merge: overlap cutting — "none" | "priority" | {targetRun: [cutterRuns]}.'),
+					.describe(
+						'merge: overlap cutting — "none" | "priority" | {targetRun: [cutterRuns]}.',
+					),
 				iou: z.number().gte(0.1).lte(0.95).default(0.5),
-				k: z.int().gte(2).lte(8).optional().describe("vote: minimum runs agreeing."),
+				k: z
+					.int()
+					.gte(2)
+					.lte(8)
+					.optional()
+					.describe("vote: minimum runs agreeing."),
 				region: boxArg.optional().describe("replace: box or grid cells."),
-				polygon: polygonArg.optional().describe("replace: polygon [[x,y], ...]."),
+				polygon: polygonArg
+					.optional()
+					.describe("replace: polygon [[x,y], ...]."),
 				preview: previewField(),
 				note: z.string().max(200).default(""),
 				...(fewshot
@@ -627,7 +736,9 @@ export function interactiveTools(
 								.gt(0)
 								.lte(1)
 								.optional()
-								.describe("fill: skip objects already covered by runs[0] above this share."),
+								.describe(
+									"fill: skip objects already covered by runs[0] above this share.",
+								),
 							minScore: z
 								.number()
 								.gte(0)
@@ -670,32 +781,94 @@ export function interactiveTools(
 					])
 					.describe("Operation to apply."),
 				run: runField(),
-				selection: z.string().max(12).optional().describe("Limit op to this selection (sel<k>)."),
-				ids: z.array(z.string().max(32)).min(1).max(200).optional().describe("Limit op to specific detection ids."),
-				minArea: z.number().gte(0).optional().describe("filter: minimum area in unit (px or m2)."),
-				maxArea: z.number().gte(0).optional().describe("filter/fill_holes/merge_slivers: max area in unit."),
-				minScore: z.number().gte(0).lte(1).optional().describe("filter: minimum confidence score."),
+				selection: z
+					.string()
+					.max(12)
+					.optional()
+					.describe("Limit op to this selection (sel<k>)."),
+				ids: z
+					.array(z.string().max(32))
+					.min(1)
+					.max(200)
+					.optional()
+					.describe("Limit op to specific detection ids."),
+				minArea: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("filter: minimum area in unit (px or m2)."),
+				maxArea: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("filter/fill_holes/merge_slivers: max area in unit."),
+				minScore: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe("filter: minimum confidence score."),
 				minCompactness: z
 					.number()
 					.gte(0)
 					.lte(1)
 					.optional()
-					.describe("filter: min 4πA/P² (1=disc, 0.79=square; removes slivers)."),
+					.describe(
+						"filter: min 4πA/P² (1=disc, 0.79=square; removes slivers).",
+					),
 				maxCompactness: z
 					.number()
 					.gte(0)
 					.lte(1)
 					.optional()
 					.describe("filter: max 4πA/P²."),
-				inAoi: z.boolean().default(false).describe("filter: keep only objects centred in session AOI."),
-				distance: z.number().gte(-500).lte(500).optional().describe("buffer/opening/closing/dissolve distance in unit."),
-				unit: z.enum(["px", "m", "m2"]).default("px").describe("px, m (lengths), or m2 (areas)."),
-				tolerance: z.number().gt(0).lte(100).optional().describe("simplify: tolerance in image px."),
-				iterations: z.int().gte(1).lte(5).default(2).describe("smooth iterations."),
-				minIou: z.number().gte(0.3).lte(1).default(0.8).describe("rectangles/regularize_buildings min IoU."),
-				dstRes: z.number().gt(0).optional().describe("Enrichment target resolution (m/px)."),
+				inAoi: z
+					.boolean()
+					.default(false)
+					.describe("filter: keep only objects centred in session AOI."),
+				distance: z
+					.number()
+					.gte(-500)
+					.lte(500)
+					.optional()
+					.describe("buffer/opening/closing/dissolve distance in unit."),
+				unit: z
+					.enum(["px", "m", "m2"])
+					.default("px")
+					.describe("px, m (lengths), or m2 (areas)."),
+				tolerance: z
+					.number()
+					.gt(0)
+					.lte(100)
+					.optional()
+					.describe("simplify: tolerance in image px."),
+				iterations: z
+					.int()
+					.gte(1)
+					.lte(5)
+					.default(2)
+					.describe("smooth iterations."),
+				minIou: z
+					.number()
+					.gte(0.3)
+					.lte(1)
+					.default(0.8)
+					.describe("rectangles/regularize_buildings min IoU."),
+				dstRes: z
+					.number()
+					.gt(0)
+					.optional()
+					.describe("Enrichment target resolution (m/px)."),
 				overtureLayer: z
-					.enum(["buildings", "roads", "water", "landuse", "building", "segment", "land_use"])
+					.enum([
+						"buildings",
+						"roads",
+						"water",
+						"landuse",
+						"building",
+						"segment",
+						"land_use",
+					])
 					.optional(),
 				overtureMode: z.enum(["load", "subtract", "intersect"]).default("load"),
 				note: z.string().max(200).default(""),
@@ -712,11 +885,17 @@ export function interactiveTools(
 			route: ROUTES.view,
 			inputSchema: {
 				sid: sidField(),
-				region: boxArg.optional().describe("Zoom [x0,y0,x1,y1] or grid cells ('B2:C3'); omit for full image."),
+				region: boxArg
+					.optional()
+					.describe(
+						"Zoom [x0,y0,x1,y1] or grid cells ('B2:C3'); omit for full image.",
+					),
 				aoi: z.boolean().default(false).describe("Zoom to session AOI."),
 				run: runField(),
 				hide: z
-					.array(z.enum(["outlines", "labels", "examples", "wand", "grid", "aoi"]))
+					.array(
+						z.enum(["outlines", "labels", "examples", "wand", "grid", "aoi"]),
+					)
 					.optional(),
 				preview: previewField(),
 			},
@@ -734,14 +913,44 @@ export function interactiveTools(
 				pick: z
 					.enum(
 						fewshot
-							? ["random", "borderline", "top", "bottom", "largest", "smallest", "not_in", "boundary"]
-							: ["random", "borderline", "top", "bottom", "largest", "smallest", "not_in"],
+							? [
+									"random",
+									"borderline",
+									"top",
+									"bottom",
+									"largest",
+									"smallest",
+									"not_in",
+									"boundary",
+								]
+							: [
+									"random",
+									"borderline",
+									"top",
+									"bottom",
+									"largest",
+									"smallest",
+									"not_in",
+								],
 					)
 					.default("random"),
 				n: z.int().gte(1).lte(48).default(24),
-				at: z.number().gte(0).lte(1).optional().describe("borderline: threshold to inspect around."),
-				other: z.string().max(16).optional().describe("not_in: run to compare against."),
-				selection: z.string().max(12).optional().describe("Show objects from selection sel<k>."),
+				at: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe("borderline: threshold to inspect around."),
+				other: z
+					.string()
+					.max(16)
+					.optional()
+					.describe("not_in: run to compare against."),
+				selection: z
+					.string()
+					.max(12)
+					.optional()
+					.describe("Show objects from selection sel<k>."),
 				seed: z.int().optional(),
 			},
 		},
@@ -779,14 +988,33 @@ export function interactiveTools(
 				maxCompactness: z.number().gte(0).lte(1).optional(),
 				label: z.string().max(60).optional(),
 				made: z.enum(["hand", "model"]).optional(),
-				other: z.string().max(16).optional().describe("Other run for spatial relation `how`."),
+				other: z
+					.string()
+					.max(16)
+					.optional()
+					.describe("Other run for spatial relation `how`."),
 				how: z
-					.enum(["matched", "unmatched", "inside", "outside", "intersects", "near"])
+					.enum([
+						"matched",
+						"unmatched",
+						"inside",
+						"outside",
+						"intersects",
+						"near",
+					])
 					.optional(),
-				distance: z.number().gte(0).optional().describe("near: distance in image px."),
+				distance: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("near: distance in image px."),
 				iou: z.number().gte(0.05).lte(1).default(0.5),
 				mode: z.enum(["new", "add", "remove", "intersect"]).default("new"),
-				selection: z.string().max(12).optional().describe("Existing sel<k> for add/remove/intersect."),
+				selection: z
+					.string()
+					.max(12)
+					.optional()
+					.describe("Existing sel<k> for add/remove/intersect."),
 				ids: z.array(z.string().max(32)).optional(),
 				preview: previewField(),
 			},
@@ -817,7 +1045,11 @@ export function interactiveTools(
 				sid: sidField(),
 				run: runField(),
 				n: z.int().gte(2).lte(60).default(40),
-				audit: z.string().max(12).optional().describe("Audit id from first call when submitting labels."),
+				audit: z
+					.string()
+					.max(12)
+					.optional()
+					.describe("Audit id from first call when submitting labels."),
 				labels: z
 					.record(z.string(), z.enum(["in", "out", "unsure"]))
 					.optional()
@@ -840,8 +1072,14 @@ export function interactiveTools(
 				by: z
 					.enum(["large", "cells", "disagreements"])
 					.optional()
-					.describe("large (merged outlines), cells (missed objects), or disagreements (vs other)."),
-				other: z.string().max(16).optional().describe("disagreements: run to compare with."),
+					.describe(
+						"large (merged outlines), cells (missed objects), or disagreements (vs other).",
+					),
+				other: z
+					.string()
+					.max(16)
+					.optional()
+					.describe("disagreements: run to compare with."),
 				cell: z.int().gte(32).lte(8192).optional(),
 				restart: z.boolean().default(false),
 			},
@@ -860,10 +1098,23 @@ export function interactiveTools(
 					.max(20)
 					.optional()
 					.describe("Batch-outline several separate objects: [[x,y], ...]."),
-				include: z.array(pointArg).max(20).optional().describe("Positive click(s) on one object."),
-				exclude: z.array(pointArg).max(20).optional().describe("Negative click(s) off the object."),
-				box: boxArg.optional().describe("Bounding box around one object (must fit 1 window)."),
-				w: z.union([z.string().max(16), z.int().positive()]).optional().describe("Refine existing wand id (e.g. 'w3')."),
+				include: z
+					.array(pointArg)
+					.max(20)
+					.optional()
+					.describe("Positive click(s) on one object."),
+				exclude: z
+					.array(pointArg)
+					.max(20)
+					.optional()
+					.describe("Negative click(s) off the object."),
+				box: boxArg
+					.optional()
+					.describe("Bounding box around one object (must fit 1 window)."),
+				w: z
+					.union([z.string().max(16), z.int().positive()])
+					.optional()
+					.describe("Refine existing wand id (e.g. 'w3')."),
 				candidate: z.int().gte(0).lte(3).optional(),
 				preview: previewField(),
 			},
@@ -882,12 +1133,16 @@ export function interactiveTools(
 					.array(detRef)
 					.max(500)
 					.optional()
-					.describe("Ids or selection handles to delete (e.g. ['r2.12', 'sel1'] or [12, 15])."),
+					.describe(
+						"Ids or selection handles to delete (e.g. ['r2.12', 'sel1'] or [12, 15]).",
+					),
 				add: z
 					.array(pointArg)
 					.max(60)
 					.optional()
-					.describe("Click points [[x,y], ...] on missed objects (or 1 point per sub-object inside a merged outline to cut it)."),
+					.describe(
+						"Click points [[x,y], ...] on missed objects (or 1 point per sub-object inside a merged outline to cut it).",
+					),
 				copy: z
 					.array(z.string().max(32))
 					.max(200)
@@ -935,7 +1190,9 @@ export function interactiveTools(
 						to: z.string().max(60),
 					})
 					.optional()
-					.describe("Relabel ids or selection handle: {ids:['sel1'], to:'shed'}."),
+					.describe(
+						"Relabel ids or selection handle: {ids:['sel1'], to:'shed'}.",
+					),
 				preview: previewField(),
 				show: z.boolean().default(false),
 				note: z.string().max(200).default(""),
@@ -960,7 +1217,12 @@ export function interactiveTools(
 			inputSchema: {
 				sid: sidField(),
 				action: z.enum(["commit", "undo", "discard"]),
-				n: z.int().gte(1).lte(50).default(1).describe("undo: how many batches to undo."),
+				n: z
+					.int()
+					.gte(1)
+					.lte(50)
+					.default(1)
+					.describe("undo: how many batches to undo."),
 				note: z.string().max(300).default(""),
 			},
 		},
@@ -975,8 +1237,16 @@ export function interactiveTools(
 			route: ROUTES["import-layer"],
 			inputSchema: {
 				sid: sidField(),
-				processing: z.string().max(64).optional().describe("Mapflow processing UUID."),
-				classes: z.array(z.string().max(60)).max(20).optional().describe("Keep only named classes."),
+				processing: z
+					.string()
+					.max(64)
+					.optional()
+					.describe("Mapflow processing UUID."),
+				classes: z
+					.array(z.string().max(60))
+					.max(20)
+					.optional()
+					.describe("Keep only named classes."),
 				url: z.string().max(4096).optional(),
 				content: z.string().optional().describe("Base64 file bytes."),
 				name: z.string().max(255).optional(),
@@ -994,10 +1264,25 @@ export function interactiveTools(
 			route: ROUTES.finish,
 			inputSchema: {
 				sid: sidField(),
-				summary: z.string().describe("Final count/area, precision/recall estimates, and chosen model/params."),
+				summary: z
+					.string()
+					.describe(
+						"Final count/area, precision/recall estimates, and chosen model/params.",
+					),
 				run: runField(),
-				unverified: z.boolean().default(false).describe("Bypass verification check ONLY if user asked for an unchecked quick count."),
-				save: z.string().max(200).optional().describe("Save the pipeline recipe (up to this run) as a reusable config name."),
+				unverified: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Bypass verification check ONLY if user asked for an unchecked quick count.",
+					),
+				save: z
+					.string()
+					.max(200)
+					.optional()
+					.describe(
+						"Save the pipeline recipe (up to this run) as a reusable config name.",
+					),
 			},
 		},
 		{
@@ -1023,7 +1308,11 @@ export function interactiveTools(
 			inputSchema: {
 				sid: sidField(),
 				run: runField(),
-				name: z.string().max(200).optional().describe("Layer name in the Mapflow project."),
+				name: z
+					.string()
+					.max(200)
+					.optional()
+					.describe("Layer name in the Mapflow project."),
 			},
 		},
 		{
@@ -1035,7 +1324,10 @@ export function interactiveTools(
 			route: ROUTES["layer-status"],
 			inputSchema: {
 				sid: sidField(),
-				workflow: z.int().gte(1).describe("Workflow id returned by save-layer."),
+				workflow: z
+					.int()
+					.gte(1)
+					.describe("Workflow id returned by save-layer."),
 			},
 		},
 		{
@@ -1046,7 +1338,10 @@ export function interactiveTools(
 			annotations: WRITE_SAFE,
 			route: ROUTES.publish,
 			inputSchema: {
-				config: z.string().max(200).describe("Saved config name from finish(save=...)."),
+				config: z
+					.string()
+					.max(200)
+					.describe("Saved config name from finish(save=...)."),
 			},
 		},
 
@@ -1058,7 +1353,10 @@ export function interactiveTools(
 			annotations: READ,
 			appOnly: true,
 			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html", visibility: ["app"] },
+				ui: {
+					resourceUri: "ui://mapflow-interactive/card.html",
+					visibility: ["app"],
+				},
 				"ui/resourceUri": "ui://mapflow-interactive/card.html",
 				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
 				"openai/widgetAccessible": true,

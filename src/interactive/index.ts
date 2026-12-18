@@ -187,9 +187,7 @@ export function addInteractive(
 						role: "user",
 						content: {
 							type: "text",
-							text:
-								(goal ? `${goal}\n\n` : "") +
-								text(config.fewshot),
+							text: (goal ? `${goal}\n\n` : "") + text(config.fewshot),
 						},
 					},
 				],

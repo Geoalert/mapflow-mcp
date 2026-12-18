@@ -38,6 +38,7 @@ export const searchProviders = [
 	"roscosmos",
 ] as const;
 export const metadataProviders = [
+	"arcgis_world_imagery",
 	"CG_mosaic_2021",
 	"CG_mosaic_2022",
 	"CG_mosaic_2023",
@@ -110,7 +111,9 @@ const sourceFields = {
 	source: sourceSchema.optional(),
 };
 const processingFields = {
-	wdName: text.describe("Exact model name from list-models (e.g. '🏠 Buildings')."),
+	wdName: text.describe(
+		"Exact model name from list-models (e.g. '🏠 Buildings').",
+	),
 	...sourceFields,
 	blocks: z
 		.array(z.strictObject({ name: text, enabled: z.boolean() }))
@@ -118,10 +121,7 @@ const processingFields = {
 		.describe("Optional model blocks to toggle on/off."),
 	inferenceParams: z.record(z.string(), z.string()).optional(),
 };
-function validateSource(
-	_v: { source?: Source },
-	_ctx: z.RefinementCtx,
-) {}
+function validateSource(_v: { source?: Source }, _ctx: z.RefinementCtx) {}
 export const createProcessingRequestSchema = z
 	.strictObject({
 		...processingFields,

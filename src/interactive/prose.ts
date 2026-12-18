@@ -22,15 +22,26 @@ Verify regions with audit-points (label EVERY point 1..N) or objects with sheet(
 
 export const CARDS: Record<string, Record<string, unknown>> = {
 	sam3: {
-		finds: "separate countable objects with scores from short nouns + optional outline examples",
+		finds:
+			"separate countable objects with scores from short nouns + optional outline examples",
 		well: "distinct countable objects (airplanes, containers, vehicles, trampolines, trains, playgrounds)",
-		badly: "large regions >1 window_m; objects <12 px; abstract/regional classes where text returns <5 (switch to specialist or fewshot!)",
+		badly:
+			"large regions >1 window_m; objects <12 px; abstract/regional classes where text returns <5 (switch to specialist or fewshot!)",
 		tunes: ["texts", "scale (respect window_m!)", "thr", "maskThr", "examples"],
 	},
 	fewshot: {
-		finds: "pixel-region mask from + and - examples alone (no text); touching objects merge",
+		finds:
+			"pixel-region mask from + and - examples alone (no text); touching objects merge",
 		well: "regions/textures (walls, railways, bare soil, fields) and recovering recall when SAM3 text finds <5 detections",
-		badly: "counting touching objects alone (use combine(mode='seed') with SAM3); threshold cliffs (move thr by 0.01-0.02 only!)",
-		tunes: ["+/- examples", "thr (0.48-0.55 by 0.01-0.02)", "scale", "r", "minSize", "refine"],
+		badly:
+			"counting touching objects alone (use combine(mode='seed') with SAM3); threshold cliffs (move thr by 0.01-0.02 only!)",
+		tunes: [
+			"+/- examples",
+			"thr (0.48-0.55 by 0.01-0.02)",
+			"scale",
+			"r",
+			"minSize",
+			"refine",
+		],
 	},
 };

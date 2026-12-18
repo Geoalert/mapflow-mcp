@@ -32,7 +32,11 @@ const polygon = z.array(ring).min(1);
 function stripWgs84Crs(val: unknown): unknown {
 	if (!val || typeof val !== "object" || Array.isArray(val)) return val;
 	let obj = val as Record<string, unknown>;
-	if (obj.type === "Feature" && obj.geometry && typeof obj.geometry === "object") {
+	if (
+		obj.type === "Feature" &&
+		obj.geometry &&
+		typeof obj.geometry === "object"
+	) {
 		obj = obj.geometry as Record<string, unknown>;
 	}
 	if ("crs" in obj) {

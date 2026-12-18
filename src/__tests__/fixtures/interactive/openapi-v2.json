@@ -427,6 +427,36 @@
     "title": "CombineIn",
     "type": "object"
    },
+   "CompareRunsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "iou": {
+      "default": 0.5,
+      "maximum": 0.95,
+      "minimum": 0.1,
+      "title": "Iou",
+      "type": "number"
+     },
+     "runs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 6,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Runs"
+     }
+    },
+    "title": "CompareRunsIn",
+    "type": "object"
+   },
    "ConfigRenameIn": {
     "properties": {
      "name": {
@@ -2870,6 +2900,99 @@
     "title": "QueryIn",
     "type": "object"
    },
+   "QuoteImageIn": {
+    "additionalProperties": false,
+    "properties": {
+     "aoi": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aoi"
+     },
+     "mosaic": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mosaic"
+     },
+     "processing": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Processing"
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider"
+     },
+     "region": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Region"
+     },
+     "zoom": {
+      "anyOf": [
+       {
+        "maximum": 22.0,
+        "minimum": 13.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Zoom"
+     }
+    },
+    "title": "QuoteImageIn",
+    "type": "object"
+   },
    "Refusal": {
     "properties": {
      "code": {
@@ -2962,6 +3085,70 @@
      }
     },
     "title": "ReviewIn",
+    "type": "object"
+   },
+   "ReviewQueueIn": {
+    "additionalProperties": false,
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "enum": [
+         "large",
+         "cells",
+         "disagreements"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "By"
+     },
+     "cell": {
+      "anyOf": [
+       {
+        "maximum": 8192.0,
+        "minimum": 32.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cell"
+     },
+     "other": {
+      "anyOf": [
+       {
+        "maxLength": 8,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Other"
+     },
+     "restart": {
+      "default": false,
+      "title": "Restart",
+      "type": "boolean"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     }
+    },
+    "title": "ReviewQueueIn",
     "type": "object"
    },
    "RunAtScaleIn": {
@@ -3822,6 +4009,11 @@
       ],
       "title": "Ids"
      },
+     "inAoi": {
+      "default": false,
+      "title": "Inaoi",
+      "type": "boolean"
+     },
      "iterations": {
       "default": 2,
       "maximum": 5.0,
@@ -3841,12 +4033,63 @@
       ],
       "title": "Maxarea"
      },
+     "maxCompactness": {
+      "anyOf": [
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Maxcompactness"
+     },
+     "minArea": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minarea"
+     },
+     "minCompactness": {
+      "anyOf": [
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mincompactness"
+     },
      "minIou": {
       "default": 0.8,
       "maximum": 1.0,
       "minimum": 0.3,
       "title": "Miniou",
       "type": "number"
+     },
+     "minScore": {
+      "anyOf": [
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minscore"
      },
      "note": {
       "default": "",
@@ -3856,6 +4099,7 @@
      },
      "op": {
       "enum": [
+       "filter",
        "buffer",
        "opening",
        "closing",
@@ -3947,7 +4191,8 @@
       "default": "px",
       "enum": [
        "px",
-       "m"
+       "m",
+       "m2"
       ],
       "title": "Unit",
       "type": "string"
@@ -4186,6 +4431,9 @@
       "anyOf": [
        {
         "type": "string"
+       },
+       {
+        "type": "integer"
        },
        {
         "type": "null"
@@ -5024,6 +5272,18 @@
        "title": "Preview",
        "type": "boolean"
       }
+     },
+     {
+      "in": "query",
+      "name": "waitSeconds",
+      "required": false,
+      "schema": {
+       "default": 0.0,
+       "maximum": 30,
+       "minimum": 0,
+       "title": "Waitseconds",
+       "type": "number"
+      }
      }
     ],
     "responses": {
@@ -5756,6 +6016,118 @@
     ]
    }
   },
+  "/api/agent/v2/quote-image": {
+   "post": {
+    "description": "Read-only cost, tiles and GSD quote for opening a mosaic, provider or processing in a session.",
+    "operationId": "quote-image",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QuoteImageIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Quote Image",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
   "/api/agent/v2/sessions": {
    "get": {
     "description": "The user's sessions, the models, their saved configs and what is left of their day.",
@@ -5963,6 +6335,122 @@
      }
     },
     "summary": "Start Session",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}": {
+   "get": {
+    "description": "Compact state of one session: image, scales, intent, runs ledger, pending edits, selections and specialists.",
+    "operationId": "get-session",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Get Session",
     "tags": [
      "tools"
     ]
@@ -6235,6 +6723,120 @@
    }
   },
   "/api/agent/v2/sessions/{sid}/changes": {
+   "get": {
+    "description": "Read-only list of staged pending edits on the session.",
+    "operationId": "get-pending-edits",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Get Pending Edits",
+    "tags": [
+     "tools"
+    ]
+   },
    "post": {
     "description": "The pending edits: shown, undone, committed or discarded.",
     "operationId": "changes",
@@ -6488,6 +7090,139 @@
      }
     },
     "summary": "Combine",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/compare": {
+   "post": {
+    "description": "Side-by-side comparison of 2..6 ready runs: counts, areas, scores and pairwise overlap.",
+    "operationId": "compare-runs",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/CompareRunsIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Compare Runs",
     "tags": [
      "tools"
     ]
@@ -7685,6 +8420,139 @@
     ]
    }
   },
+  "/api/agent/v2/sessions/{sid}/review-queue": {
+   "post": {
+    "description": "Read-only next batch of the systematic review queue (large outlines, cells, or disagreements).",
+    "operationId": "review-queue",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ReviewQueueIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Review Queue",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
   "/api/agent/v2/sessions/{sid}/runs": {
    "post": {
     "description": "The query changed (only what is given) and run, waiting up to 40 s; if still running, wait.",
@@ -7853,7 +8721,6 @@
       "required": false,
       "schema": {
        "default": 45.0,
-       "maximum": 45.0,
        "minimum": 0,
        "title": "Timeout",
        "type": "number"
@@ -8086,6 +8953,132 @@
      }
     },
     "summary": "Save Layer",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/save-layer/{workflow}": {
+   "get": {
+    "description": "Read-only status of a save-layer import workflow.",
+    "operationId": "layer-status",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow",
+      "required": true,
+      "schema": {
+       "minimum": 1,
+       "title": "Workflow",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Layer Status",
     "tags": [
      "tools"
     ]

@@ -30,7 +30,7 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"list-sessions-local": () =>
 		'start-session(image=<image>, copyQuery={"config": "<name>"}) starts from a config; publish(config=...) registers it in list-models for calculate-cost -> start-processing',
 	"list-sessions": () =>
-		'start-session(image=<session image handle>) reopens an existing session; get-session(sid) inspects one session; a new session comes from list-mosaics or list-imagery-sources -> quote-image -> add-image',
+		"start-session(image=<session image handle>) reopens an existing session; get-session(sid) inspects one session; a new session comes from list-mosaics or list-imagery-sources -> quote-image -> add-image",
 	"list-images": () =>
 		"use list-mosaics to browse MyImagery mosaics and view-mosaic/select-area to pick an area",
 	"list-images-empty": () =>
@@ -79,7 +79,8 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		"upload in progress: call image-status(upload=..., waitSeconds=15)",
 	"upload-failed": (v) =>
 		`upload failed: ${str(v.error).replace(/\.+$/, "")}. ${UPLOAD_AGAIN[String(v.again)] ?? ""}`,
-	"upload-expired": () => "upload link expired: call upload-image for a new one",
+	"upload-expired": () =>
+		"upload link expired: call upload-image for a new one",
 	"upload-send": () =>
 		"send the GeoTIFF via upload_url (code sandbox, user drop on chat card, or local curl), then image-status(upload=..., waitSeconds=15) until ready",
 	"start-session": (v) =>
@@ -146,7 +147,9 @@ export function wordNext(value: unknown): unknown {
 	return value;
 }
 
-export function worded(result: Record<string, unknown>): Record<string, unknown> {
+export function worded(
+	result: Record<string, unknown>,
+): Record<string, unknown> {
 	const out: Record<string, unknown> = { ...result };
 	if ("next" in out) out.next = wordNext(out.next);
 	if (typeof out.model === "object" && out.model !== null) {

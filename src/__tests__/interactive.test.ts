@@ -202,7 +202,7 @@ test("a tool calls its route as the user and answers as the model reads it", asy
 		run: "r1",
 		status: "ready",
 		count: 3,
-		next: 'wait(sid, run="r1") for the rest',
+		next: 'wait(sid, run="r1", timeout=45) for the rest',
 		query: { maskThr: 0.5 },
 	});
 	expect(content[1]).toEqual({
@@ -250,15 +250,10 @@ test("Mapflow specialist models list with or without a session id", async () => 
 		"GET /api/agent/v2/mapflow-models",
 		"GET /api/agent/v2/mapflow-models?sid=s4",
 	]);
-	expect(JSON.parse(text(withoutSid)).next).toBe(
-		"no Mapflow specialist models are available for this account here: use SAM3 and Fewshots in this session",
+	expect(JSON.parse(text(withoutSid)).next).toContain(
+		"No specialist models enabled here",
 	);
-	expect(JSON.parse(text(withSid)).next).toContain(
-		"run-mapflow-model(sid, model",
-	);
-	expect(JSON.parse(text(withSid)).next).toContain(
-		"estimated_publish_price_km2 cr/km²",
-	);
+	expect(JSON.parse(text(withSid)).next).toContain("run-mapflow-model(");
 });
 
 test("run-mapflow-model forwards tunings and defaults, and words its next step", async () => {
@@ -308,13 +303,11 @@ test("run-mapflow-model forwards tunings and defaults, and words its next step",
 	]);
 	expect(JSON.parse(text(running))).toMatchObject({
 		status: "running",
-		next: 'wait(sid, run="r8") for the rest',
+		next: 'wait(sid, run="r8", timeout=45) for the rest',
 	});
 	expect(JSON.parse(text(done))).toMatchObject({
 		status: "done",
-		next: expect.stringContaining(
-			"only if the user wants to run it over more imagery, finish(save=...) -> publish",
-		),
+		next: expect.stringContaining("compare-runs(sid)"),
 	});
 });
 
@@ -325,7 +318,6 @@ test("run-mapflow-model rejects values outside its schema before calling the app
 		{ scale: 0 },
 		{ scale: 9 },
 		{ timeout: -1 },
-		{ timeout: 46 },
 		{ model: "" },
 	]) {
 		const result = await c.callTool({
@@ -365,6 +357,7 @@ test("transform accepts enrichment and Overture operations and forwards their op
 			op: "buildings_heights",
 			overtureMode: "load",
 			unit: "px",
+			inAoi: false,
 			iterations: 2,
 			minIou: 0.8,
 			note: "",
@@ -373,6 +366,7 @@ test("transform accepts enrichment and Overture operations and forwards their op
 			op: "buildings_classify",
 			overtureMode: "load",
 			unit: "px",
+			inAoi: false,
 			iterations: 2,
 			minIou: 0.8,
 			note: "",
@@ -381,6 +375,7 @@ test("transform accepts enrichment and Overture operations and forwards their op
 			op: "forest_heights",
 			overtureMode: "load",
 			unit: "px",
+			inAoi: false,
 			iterations: 2,
 			minIou: 0.8,
 			note: "",
@@ -389,6 +384,7 @@ test("transform accepts enrichment and Overture operations and forwards their op
 			op: "regularize_buildings",
 			overtureMode: "load",
 			unit: "px",
+			inAoi: false,
 			iterations: 2,
 			minIou: 0.8,
 			note: "",
@@ -399,6 +395,7 @@ test("transform accepts enrichment and Overture operations and forwards their op
 			overtureLayer: "roads",
 			overtureMode: "subtract",
 			unit: "px",
+			inAoi: false,
 			iterations: 2,
 			minIou: 0.8,
 			note: "",
@@ -422,14 +419,13 @@ test("transform accepts enrichment and Overture operations and forwards their op
 
 test("the joint instructions describe all four routing paths", () => {
 	const text = serverInstructions(config()) ?? "";
-	expect(text).toContain("Path 1 — Standard Processing");
-	expect(text).toContain("Path 2A — Polish");
-	expect(text).toContain("Path 2B — Re-fit & Compose");
-	expect(text).toContain("Path 3 — Interactive Direct");
-	const path3 = text.slice(text.indexOf("Path 3 — Interactive Direct"));
-	expect(path3).toContain("calculate-cost -> wait for user confirmation");
-	expect(text).toContain("MyImagery mosaics and Mapflow basemap dataProviders");
-	expect(text).toContain("WGS 84 GeoJSON AOI");
+	expect(text).toContain("Path 1 (Standard Processing");
+	expect(text).toContain("Path 2A (Polish");
+	expect(text).toContain("Path 2B (Re-fit");
+	expect(text).toContain("Path 3 (Custom/unseen");
+	expect(text).toContain("calculate-cost -> ask user confirmation");
+	expect(text).toContain("add-image");
+	expect(text).toContain("start-session");
 });
 
 test("add-image confirms its credit price and validates confirmPrice", async () => {
@@ -458,7 +454,7 @@ test("add-image confirms its credit price and validates confirmPrice", async () 
 	});
 	expect(JSON.parse(text(confirmed))).toEqual({
 		confirm_required: true,
-		next: "Tell the user this session costs 12 credits. The current balance is 40 credits. Ask for their explicit confirmation and wait for their response; once confirmed, call add-image again with confirmPrice=12.",
+		next: "Tell the user this session costs 12 credits. Current balance: 40 credits. Wait for their explicit confirmation, then call add-image again with confirmPrice=12.",
 	});
 
 	for (const confirmPrice of [0, 1.5]) {
@@ -530,7 +526,7 @@ test("image-status of an upload is its own route; start-session's cards are fill
 		calls.map((s) => `${s.method} ${s.url.pathname}${s.url.search}`),
 	).toEqual([
 		"GET /api/agent/v2/uploads/u1",
-		"GET /api/agent/v2/images/harbour-1.vrt?preview=true",
+		"GET /api/agent/v2/images/harbour-1.vrt?preview=true&waitSeconds=15",
 	]);
 	const started = await c.callTool({
 		name: "start-session",
@@ -542,12 +538,9 @@ test("image-status of an upload is its own route; start-session's cards are fill
 		"finds",
 		"well",
 		"badly",
-		"speed",
 		"tunes",
 	]);
-	expect(data.next).toStartWith(
-		"tell the user the live page link and view the whole image; then write down",
-	);
+	expect(data.next).toContain("view(sid)");
 });
 
 test("the app's refusal is the tool's error in its words; a busy app, a refused sign-in and a timeout say so", async () => {
@@ -590,30 +583,17 @@ test("the app's refusal is the tool's error in its words; a busy app, a refused 
 		text(await c.callTool({ name: "wait", arguments: { sid: "s4" } })),
 	);
 	expect(late.code).toBe("TIMEOUT");
-	expect(late.message).toContain("call wait for it");
+	expect(late.message).toContain("call wait(sid, run) for it");
 });
 
-test("an argument a tool doesn't take reaches the app, which says which it takes", async () => {
-	answer = () =>
-		Response.json(
-			{
-				code: "refused",
-				message:
-					"filter takes no min_area (minArea, not min_area); it takes ...",
-			},
-			{ status: 422 },
-		);
+test("an argument a tool doesn't take is rejected cleanly by strict schema validation", async () => {
 	const c = await connect();
 	const result = await c.callTool({
-		name: "filter",
-		arguments: { sid: "s4", min_area: 3 },
+		name: "transform",
+		arguments: { sid: "s4", op: "filter", min_area: 3 },
 	});
-	expect((seen.find((s) => s.url.origin === APP) as Seen).body).toEqual({
-		min_area: 3,
-		unit: "px",
-		inAoi: false,
-	});
-	expect(text(result)).toStartWith("filter takes no min_area");
+	expect(result.isError).toBe(true);
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(0);
 });
 
 test("the card: its page from the app's address, its sandbox's domains, and on list-mosaics", async () => {

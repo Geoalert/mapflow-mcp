@@ -247,7 +247,7 @@ describe("createProcessing", () => {
 			name: "Test",
 			wdName: "🏠 Buildings",
 			geometry: mockGeometry,
-			dataProvider: { name: "Mapbox", zoom: 18 },
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
 		});
 
 		expect(mockFetch).toHaveBeenCalledTimes(3);
@@ -262,7 +262,7 @@ describe("createProcessing", () => {
 			name: "Test",
 			wdName: "🏠 Buildings",
 			geometry: mockGeometry,
-			dataProvider: { name: "Mapbox", zoom: 18 },
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
 			inferenceParams: { threshold: "0.5" },
 		});
 
@@ -283,7 +283,7 @@ describe("createProcessing", () => {
 			name: "Test",
 			wdName: "🏠 Buildings",
 			geometry: mockGeometry,
-			dataProvider: { name: "Mapbox", zoom: 18 },
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
 			projectId,
 		});
 
@@ -298,7 +298,7 @@ describe("createProcessing", () => {
 			name: "Test",
 			wdName: "🏠 Buildings",
 			geometry: mockGeometry,
-			dataProvider: { name: "Mapbox", zoom: 18 },
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
 		});
 
 		expect(result.id).toBe(mockProcessing.id);

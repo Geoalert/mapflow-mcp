@@ -5,10 +5,10 @@ export const instructions = (fewshot: boolean): string =>
 	`Interactive Sessions (Path 2A/2B/3, <=5 km² sample AOI):
 1. Intake: list-mosaics (shows visual gallery card in chat) -> get-mosaic (gives geometryId & nativeGsdM) -> quote-image (check credits) -> add-image(mosaic, optional aoi/geometryId; or provider+aoi; or processing) -> image-status(waitSeconds=15) -> start-session (takes .vrt handle, NOT mosaic UUID!).
 2. Model Routing (CHECK SPECIALISTS FIRST!): start-session returns specialists[] and scales[].
-   - Matching specialist (instance: buildings [roofs/houses/sheds/garages], crowns [trees], swimming-pools; semantic masks: roads, water, solars [utility arrays; often misses small rooftop panels], forest, fields, constructions, built-up): treat specialists as a strong fast CANDIDATE (not an automatic winner!). Run matching specialist FIRST, AND for countable individual objects (rooftop solar panels, dense residential roofs, garages) ALSO run 1 SAM3 pass and compare with compare-runs(sid) + sheet(pick='not_in') — pick whichever finds more real separated objects or combine(mode='fill')! Check each model's param scale (0-255 int vs 0-1 float vs 0 binary).
-   - Custom countable objects (airplanes, containers, vehicles, trampolines, trains, playgrounds): run SAM3 (run(texts=[...])).
+   - Matching specialist (instance: buildings [roofs/houses/sheds/garages], crowns [trees], swimming-pools; semantic masks: roads, water, solars [utility/ground solar farms — for small individual rooftop solar panels start with SAM3 instead!], forest, fields, constructions, built-up): treat specialists as a strong fast CANDIDATE (not an automatic winner!). Run matching specialist FIRST, AND for countable individual objects (dense residential roofs, garages, rooftop panels) ALSO run 1 SAM3 pass and compare with compare-runs(sid) + sheet(pick='not_in') — pick whichever finds more real separated objects or combine(mode='fill')! Check each model's param scale (0-255 int vs 0-1 float vs 0 binary).
+   - Custom countable objects (airplanes, containers, vehicles, trampolines, trains, playgrounds, individual rooftop solar panels): run SAM3 (run(texts=[...])). If random sheet precision <80% with high recall, RAISE thr (e.g. 0.65-0.75); if precision >85% with misses, LOWER thr (0.25-0.35).
    - ${fewshot ? "Regions/textures OR if SAM3 text returns <5 detections: switch IMMEDIATELY to specialist or run(model='fewshot', add=[+ and - examples]). NEVER pan manually 10+ times!" : "If SAM3 text returns <5 detections: try broader nouns, coarser/finer scale, or 2-3 wand examples. NEVER pan manually 10+ times!"}
-3. Scale & Combine: check scales[].window_m (objects must be <0.5*window_m; use 0.25/0.5 for huge objects on <0.1m imagery; NEVER jump to scale=4 unless objects <15px and tiles<=64). Compare 2+ runs with compare-runs(sid). Combine with combine(fill/intersect/subtract/merge — subtract works on objects AND regions, e.g. crowns minus roads). Clean/filter with transform(op='filter'|'simplify'|'regularize_buildings'|...) — NEVER use dissolve/closing on countable individual objects!
+3. Scale & Combine: check scales[].window_m (objects must be <0.5*window_m; use 0.25/0.5 for huge objects on <0.1m imagery; use scale=2 for small/dense objects <30px at x1 when scales[2].tiles<=400; NEVER jump to scale=4 unless objects <15px and tiles<=64). Compare 2+ runs with compare-runs(sid). Combine with combine(fill/intersect/subtract/merge — subtract works on objects AND regions, e.g. crowns minus roads). Clean/filter with transform(op='filter'|'simplify'|'regularize_buildings'|...) — NEVER use dissolve/closing on countable individual objects, and whenever a filter drops >=15% of detections ALWAYS check sheet(run=parent, pick='not_in', other=filtered) so you don't discard real targets!
 4. Budget & Verify: max 3-4 view zooms and 2-3 review-queue + batch edit rounds. Watch delta.warning so you never regress from your best run! Verify once (sheet(pick='random') + audit${fewshot ? " or audit-points for regions" : ""}), then finish(sid, summary, save?).`;
 
 export const find_objects = (fewshot: boolean): string =>
@@ -30,15 +30,15 @@ Inspect start-session.specialists[] immediately:
      * trees, tree crowns, individual trees -> model="crowns"
      * swimming pools -> model="swimming-pools"
    - SEMANTIC MASK specialists (connected regions — merge touching objects):
-     * roads -> model="roads" | water -> model="water" | forest -> model="forest" | fields -> model="fields" | construction -> model="constructions" | built-up -> model="built-up" | solar panels -> model="solars"
+     * roads -> model="roads" | water -> model="water" | forest -> model="forest" | fields -> model="fields" | construction -> model="constructions" | built-up -> model="built-up" | utility/ground solar farms -> model="solars" (for small individual residential rooftop solar panels, start with SAM3 instead of solars!)
    - ALWAYS check each model's param scale from mapflow-models: buildings/roads/water take 0-255 integer thresholds; crowns takes foreground_threshold (0-1), expected_radius_px, h_maxima_threshold; solars/forest/built-up/constructions are binary masks (threshold=0); swimming-pools takes 0-1 float.
-   - CRITICAL FOR COUNTABLE OBJECTS (NO SPECIALIST BIAS!): treat a specialist as a fast CANDIDATE, NOT an automatic winner! Whenever a specialist is a semantic mask (like solars, which is trained on utility farms and often misses small rooftop panels!) OR merges touching buildings/roofs, ALWAYS also run 1 SAM3 pass (respecting scales[].window_m, tiles <= 250) and call compare-runs(sid) + sheet(run=<higher_count>, pick="not_in", other=<lower_count>). If >=50% of the extra detections are real separated targets, PICK THE HIGHER-RECALL RUN or combine(runs=[higher, lower], mode="fill") — NEVER prefer a lower-recall/merged specialist run just because it is a specialist! NEVER use transform(op="dissolve") or "closing" on countable individual objects!
+   - CRITICAL FOR COUNTABLE OBJECTS (NO SPECIALIST BIAS!): treat a specialist as a fast CANDIDATE, NOT an automatic winner! Whenever a specialist is a semantic mask OR merges touching buildings/roofs, ALWAYS also run 1 SAM3 pass (respecting scales[].window_m) and call compare-runs(sid) + sheet(run=<higher_count>, pick="not_in", other=<lower_count>). If >=50% of the extra detections are real separated targets, PICK THE HIGHER-RECALL RUN or combine(runs=[higher, lower], mode="fill") — NEVER prefer a lower-recall/merged specialist run just because it is a specialist! NEVER use transform(op="dissolve") or "closing" on countable individual objects!
    - Tune 1-2 specialist parameter/dstRes variations (e.g. for crowns try adjusting expected_radius_px & foreground_threshold; for roads/buildings try threshold +-30). Combine with SAM3 via combine(mode="fill") if recall lags, or combine(mode="subtract") to cut out cross-class false positives (e.g. subtract roads from crowns/buildings)!
-2. COUNTABLE CUSTOM OBJECTS (no specialist: airplanes, containers, vehicles, trampolines, trains, playgrounds):
+2. COUNTABLE CUSTOM OBJECTS (no specialist: airplanes, containers, vehicles, trampolines, trains, playgrounds, individual rooftop solar panels):
    - Start with SAM3: run(texts=[1-2 plain nouns, try plural + synonym], scale=<from Step 4>, thr=0.5).
    - Check recall & precision quickly via 1 overview + 1 sheet(pick="random") + 1 sheet(pick="borderline", at=0.35).
-   - If precision is high (>85%) but recall is low -> LOWER thr (0.25-0.35) instead of raising it!
-   - If precision is low -> RAISE thr (0.6-0.75) ONLY after checking that recall doesn't collapse (watch delta.warning!).
+   - If precision is high (>85%) but recall is low -> LOWER thr (0.25-0.35).
+   - If random sheet shows precision <80% (many obvious false positives) while recall is high -> RAISE thr decisively (e.g. 0.5 -> 0.65 or 0.70) and verify on a fresh sheet!
    - If SAM3 text returns <5 detections -> DO NOT manually pan/wand! Immediately check if a specialist fits (e.g. buildings for garages/sheds)${fewshot ? ' or switch to run(model="fewshot", add=[3-5 + points/polygons, 4-6 - points])' : " or add 2-3 wand examples"}.
 3. CONTINUOUS REGIONS / TEXTURES (railways, walls, bare soil, no specialist):
    - Try SAM3 at lower thr (0.3-0.4) at coarser scale (0.5/1)${fewshot ? ' AND/OR run(model="fewshot", add=[+ and - examples]) (move Fewshot thr by 0.01-0.02 only!)' : ""}. Compare with compare-runs(sid)!
@@ -48,7 +48,7 @@ STEP 4 — SCALE RULE (USE start-session.scales[].window_m!)
 - Objects MUST be smaller than 0.5 * window_m and ideally 40-100 px across at the chosen scale.
 - Large objects (playgrounds, sports fields, large water/forest, 30-100m) on high-res imagery (<0.15 m/px): use COARSER scale 0.5 or 0.25 so the whole object fits in one window and tiles stay small!
 - Medium objects (buildings, crowns, trains, airplanes): scale 1 or 2.
-- Small objects (vehicles, containers, trampolines): scale 2.
+- Small or dense objects (<30 px across at x1, e.g. vehicles, containers, trampolines, dense slum roofs, small rooftop solar panels): try scale=2 whenever scales[2].tiles <= 400!
 - NEVER use scale=4 unless objects are tiny (<15 px at x1) AND scales[4].tiles <= 64!
 
 STEP 5 — COMPARE, COMBINE & TRANSFORM (BEAT SINGLE-PASS RUNS!)
@@ -58,10 +58,10 @@ STEP 5 — COMPARE, COMBINE & TRANSFORM (BEAT SINGLE-PASS RUNS!)
   * intersect / vote: keeps agreed objects to kill false positives.
   * subtract: cuts runs[1..] polygons out of runs[0] — works on BOTH objects AND regions (e.g. crowns or buildings minus roads!).
   * ${fewshot ? "seed: outlines missed objects inside a Fewshot mask via SAM3 wand.\n  * " : ""}merge: multi-class publishable layer tagging object_type.
-- transform(op=...): reusable, publishable cleanup creating normal run r<k+1> (inherits audit checks!):
-  * op="filter" (minArea/maxArea/minScore/minCompactness/inAoi)
+- transform(op=...): reusable, publishable cleanup creating normal run r<k+1>:
+  * op="filter" (minArea/maxArea/minScore/minCompactness/maxCompactness/inAoi). CAUTION: whenever an attribute filter drops >=15% of detections, ALWAYS inspect sheet(run=parent, pick="not_in", other=filtered) to confirm dropped items are false positives — if many are real targets, keep the parent run or loosen the filter!
   * geometry ops: regularize_buildings, rectangles, simplify, smooth, split_necks (round objects only), opening, closing, fill_holes, remove_overlaps, overture_mask.
-- NEVER finish on a worse run: if delta.warning fires (>40% drop) or compare-runs shows a regression, pick the better earlier run!
+- NEVER finish on a worse run: if delta.warning or filter_warning fires or compare-runs shows a regression, pick the better earlier run!
 
 STEP 6 — TIGHT POLISH BUDGET (NO ENDLESS LOOPS OR OVER-EDITING!)
 - Hard budget: MAX 3-4 view zooms and MAX 2-3 review-queue + batch edit rounds per session!

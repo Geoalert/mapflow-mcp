@@ -960,7 +960,7 @@ test("cached boundary feeds catalog, cost and launch without leaking coordinates
 test("buffer creates a new ID and optional GeoJSON without mutating the original", async () => {
 	const boundary = await client.callTool({
 		name: "get-geoboundary",
-		arguments: { query: "Test", includeGeometry: true, maxOutputBytes: 32768 },
+		arguments: { query: "Test", geometryMode: "full", maxOutputBytes: 32768 },
 	});
 	const geometryId = (boundary.structuredContent as Record<string, unknown>)
 		?.geometryId;
@@ -972,7 +972,7 @@ test("buffer creates a new ID and optional GeoJSON without mutating the original
 		arguments: {
 			geometryId,
 			distanceMeters: 100,
-			includeGeometry: true,
+			geometryMode: "full",
 			maxOutputBytes: 32768,
 		},
 	});
@@ -1044,7 +1044,7 @@ test("reference inputs retain original cross-field validation", async () => {
 	expect(requests).toHaveLength(0);
 });
 
-test("every geometry tool applies summary, simplified, full and legacy budget rules", async () => {
+test("every geometry tool applies summary, simplified and full budget rules", async () => {
 	const names = [
 		"get-geoboundary",
 		"buffer-aoi",
@@ -1053,24 +1053,19 @@ test("every geometry tool applies summary, simplified, full and legacy budget ru
 		"get-image-metadata",
 	];
 	for (const [name, args] of calls.filter(([name]) => names.includes(name))) {
-		for (const options of [
-			{},
-			{ geometryMode: "full" },
-			{ includeGeometry: true },
-		]) {
+		for (const options of [{}, { geometryMode: "full" }]) {
 			const result = await client.callTool({
 				name,
 				arguments: { ...args, ...options },
 			});
 			expect(result.isError).not.toBe(true);
 			expect(JSON.stringify(result)).not.toContain('"coordinates"');
-			if ("geometryMode" in options || "includeGeometry" in options)
+			if ("geometryMode" in options)
 				expect(JSON.stringify(result)).toContain("maxOutputBytes");
 		}
 		for (const options of [
 			{ geometryMode: "simplified", maxVertices: 20 },
 			{ geometryMode: "full", maxOutputBytes: 32768 },
-			{ includeGeometry: true, maxOutputBytes: 32768 },
 		]) {
 			const result = await client.callTool({
 				name,
@@ -1086,7 +1081,6 @@ test("every geometry tool applies summary, simplified, full and legacy budget ru
 		}
 		for (const options of [
 			{ geometryMode: "full", maxOutputBytes: 262145 },
-			{ geometryMode: "summary", includeGeometry: true },
 			{ geometryMode: "simplified", maxVertices: 1001 },
 		]) {
 			const result = await client.callTool({
