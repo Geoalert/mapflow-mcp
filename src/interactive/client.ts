@@ -106,9 +106,13 @@ export async function callApp(
 					},
 				});
 			} catch (error) {
+				const isRunRoute =
+					route.path.includes("/runs") || route.path.includes("/mapflow-runs");
 				throw error instanceof Error && error.name === "TimeoutError"
 					? new ApiError(
-							`Mapflow Interactive didn't answer within ${Math.round(config.timeoutMs / 1000)} s; a run goes on there: call wait for it`,
+							isRunRoute
+								? `Mapflow Interactive didn't answer within ${Math.round(config.timeoutMs / 1000)} s; a run goes on there: call wait(sid, run) for it`
+								: `Mapflow Interactive didn't answer within ${Math.round(config.timeoutMs / 1000)} s; retry the call`,
 							"TIMEOUT",
 						)
 					: new ApiError("Mapflow Interactive network error", "NETWORK_ERROR");

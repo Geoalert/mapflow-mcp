@@ -27,13 +27,29 @@ const ring = z
 		return first?.[0] === last?.[0] && first?.[1] === last?.[1];
 	}, "Polygon rings must be closed");
 const polygon = z.array(ring).min(1);
-// GeoJSON inputs are WGS84; do not silently discard a legacy projected CRS.
-const crs = z.never().optional();
-export const aoiSchema = z
+// GeoJSON inputs are WGS84; strip harmless RFC 7946 WGS84 crs without exposing a trap `crs: never` key in JSON Schema,
+// and reject projected CRSs at runtime.
+function stripWgs84Crs(val: unknown): unknown {
+	if (!val || typeof val !== "object" || Array.isArray(val)) return val;
+	let obj = val as Record<string, unknown>;
+	if (obj.type === "Feature" && obj.geometry && typeof obj.geometry === "object") {
+		obj = obj.geometry as Record<string, unknown>;
+	}
+	if ("crs" in obj) {
+		const rawCrs = obj.crs;
+		if (rawCrs !== undefined && rawCrs !== null) {
+			const s = typeof rawCrs === "string" ? rawCrs : JSON.stringify(rawCrs);
+			if (!/(4326|crs84|wgs\s*84)/i.test(s)) return obj;
+		}
+		const { crs: _ignored, ...rest } = obj;
+		return rest;
+	}
+	return obj;
+}
+const aoiCoreSchema = z
 	.discriminatedUnion("type", [
-		z.object({ crs, type: z.literal("Polygon"), coordinates: polygon }),
-		z.object({
-			crs,
+		z.strictObject({ type: z.literal("Polygon"), coordinates: polygon }),
+		z.strictObject({
 			type: z.literal("MultiPolygon"),
 			coordinates: z.array(polygon).min(1),
 		}),
@@ -42,21 +58,23 @@ export const aoiSchema = z
 		(g) => booleanValid(g) && kinks(g).features.length === 0 && area(g) > 0,
 		"AOI must be a valid nonempty polygon without self-intersections",
 	);
-export const geometrySchema = z.union([
-	aoiSchema,
-	z.object({ crs, type: z.literal("Point"), coordinates: position }),
-	z.object({
-		crs,
-		type: z.literal("MultiPoint"),
-		coordinates: z.array(position).min(1),
-	}),
-	z.object({ crs, type: z.literal("LineString"), coordinates: line }),
-	z.object({
-		crs,
-		type: z.literal("MultiLineString"),
-		coordinates: z.array(line).min(1),
-	}),
-]);
+export const aoiSchema = z.preprocess(stripWgs84Crs, aoiCoreSchema);
+export const geometrySchema = z.preprocess(
+	stripWgs84Crs,
+	z.union([
+		aoiCoreSchema,
+		z.strictObject({ type: z.literal("Point"), coordinates: position }),
+		z.strictObject({
+			type: z.literal("MultiPoint"),
+			coordinates: z.array(position).min(1),
+		}),
+		z.strictObject({ type: z.literal("LineString"), coordinates: line }),
+		z.strictObject({
+			type: z.literal("MultiLineString"),
+			coordinates: z.array(line).min(1),
+		}),
+	]),
+);
 export function geometryDetails(value: unknown) {
 	const geometry = aoiSchema.parse(value);
 	const areaM2 = area(geometry);

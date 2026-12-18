@@ -14,7 +14,9 @@ export const catalogProviders = [
 	"orbview_svn1",
 	"orbview_svn3",
 	"arcgis_world_imagery",
+	"cg_mosaic_2021",
 	"cg_mosaic_2022",
+	"cg_mosaic_2023",
 	"cg_mosaic_2024",
 	"cg_mosaic_2025",
 	"roscosmos",
@@ -35,7 +37,47 @@ export const searchProviders = [
 	"orbview_svn3",
 	"roscosmos",
 ] as const;
-export const sourceSchema = z.union([
+export const metadataProviders = [
+	"CG_mosaic_2021",
+	"CG_mosaic_2022",
+	"CG_mosaic_2023",
+	"CG_mosaic_2024",
+	"CG_mosaic_2025",
+	"orbview",
+	"orbview_obs",
+	"orbview_sv1",
+	"orbview_sv2",
+	"orbview_bj2",
+	"orbview_bj3a",
+	"orbview_bj3n",
+	"orbview_svn1",
+	"orbview_svn3",
+	"roscosmos",
+	"maxar",
+] as const;
+function normalizeSource(val: unknown): unknown {
+	if (!val || typeof val !== "object" || Array.isArray(val)) return val;
+	const obj = { ...(val as Record<string, unknown>) };
+	const t = typeof obj.type === "string" ? obj.type.trim() : undefined;
+	if (t === "mosaic" || t === "mosaicId" || t === "image" || t === "imageId") {
+		obj.type = "myImagery";
+	} else if (!t) {
+		if (typeof obj.mosaicId === "string" || typeof obj.imageId === "string") {
+			obj.type = "myImagery";
+		} else if (typeof obj.name === "string") {
+			obj.type = "provider";
+		} else if (typeof obj.url === "string") {
+			obj.type = "userDefined";
+		} else if (Array.isArray(obj.imageIds)) {
+			obj.type = "catalog";
+		}
+	}
+	if (obj.type === "catalog" && typeof obj.dataProvider === "string") {
+		obj.dataProvider = obj.dataProvider.toLowerCase();
+	}
+	return obj;
+}
+const sourceCoreSchema = z.union([
 	z.strictObject({ type: z.literal("provider"), name: text, zoom }),
 	z.strictObject({
 		type: z.literal("catalog"),
@@ -58,35 +100,28 @@ export const sourceSchema = z.union([
 		crs: text.optional(),
 	}),
 ]);
-export type Source = z.infer<typeof sourceSchema>;
+export const sourceSchema = z
+	.preprocess(normalizeSource, sourceCoreSchema)
+	.describe(
+		'Imagery source object. Exact forms: {"type":"myImagery","mosaicId":"<uuid>"} | {"type":"myImagery","imageId":"<uuid>"} | {"type":"provider","name":"Mapbox","zoom":19} | {"type":"catalog","dataProvider":"orbview","imageIds":["<id>"]} | {"type":"userDefined","url":"https://.../{z}/{x}/{y}.png","zoom":18}.',
+	);
+export type Source = z.infer<typeof sourceCoreSchema>;
 const sourceFields = {
 	source: sourceSchema.optional(),
-	dataProvider: z
-		.strictObject({ name: text, zoom: z.number().int().min(0).max(30) })
-		.optional()
-		.describe(
-			"Deprecated alias for source.type=provider. Do not combine with source.",
-		),
 };
 const processingFields = {
-	wdName: text,
+	wdName: text.describe("Exact model name from list-models (e.g. '🏠 Buildings')."),
 	...sourceFields,
 	blocks: z
 		.array(z.strictObject({ name: text, enabled: z.boolean() }))
-		.optional(),
+		.optional()
+		.describe("Optional model blocks to toggle on/off."),
 	inferenceParams: z.record(z.string(), z.string()).optional(),
 };
 function validateSource(
-	v: { source?: Source; dataProvider?: { name: string } },
-	ctx: z.RefinementCtx,
-) {
-	if (v.source && v.dataProvider)
-		ctx.addIssue({
-			code: "custom",
-			message: "Provide source or dataProvider, never both",
-			path: ["source"],
-		});
-}
+	_v: { source?: Source },
+	_ctx: z.RefinementCtx,
+) {}
 export const createProcessingRequestSchema = z
 	.strictObject({
 		...processingFields,
@@ -97,10 +132,11 @@ export const createProcessingRequestSchema = z
 	})
 	.superRefine((v, ctx) => {
 		validateSource(v, ctx);
-		if (!v.source && !v.dataProvider)
+		if (!v.source)
 			ctx.addIssue({
 				code: "custom",
-				message: "source is required",
+				message:
+					'source is required, e.g. {"type":"myImagery","mosaicId":"<uuid>"} or {"type":"provider","name":"Mapbox","zoom":19}',
 				path: ["source"],
 			});
 	});
@@ -124,17 +160,17 @@ export const calculateCostRequestSchema = z
 				message: "Catalog, My Imagery and Custom XYZ require geometry",
 				path: ["geometry"],
 			});
-		if (v.inferenceParams && !v.source && !v.dataProvider)
+		if (v.inferenceParams && !v.source)
 			ctx.addIssue({
 				code: "custom",
 				message: "inferenceParams requires source",
 				path: ["source"],
 			});
 	});
-export type CreateProcessingRequest = z.input<
+export type CreateProcessingRequest = z.infer<
 	typeof createProcessingRequestSchema
 >;
-export type CalculateCostRequest = z.input<typeof calculateCostRequestSchema>;
+export type CalculateCostRequest = z.infer<typeof calculateCostRequestSchema>;
 export const pagination = {
 	limit: z.number().int().min(1).max(100).default(20),
 	offset: z.number().int().min(0).default(0),
@@ -298,7 +334,7 @@ export const searchCatalogSchema = z
 	});
 export const imageMetadataSchema = z.strictObject({
 	imageId: text,
-	dataProvider: z.enum([...searchProviders, "maxar"]).optional(),
+	dataProvider: z.enum(metadataProviders).optional(),
 	zoom,
 });
 export const geoboundarySchema = z.strictObject({

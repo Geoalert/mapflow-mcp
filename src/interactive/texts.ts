@@ -1,116 +1,103 @@
-// Written once from Mapflow Interactive's last tool list (its app's door, mi-6/mi-7) by the app's
-// scripts/port_platform_mcp.py on 2026-11-16 (PLAN.md, "one MCP"); kept here by hand from then on.
-// The instructions and the prompts of Mapflow Interactive's tools, with a Fewshot model's part where
-// `fewshot`; the joint block before the instructions is index.ts's.
+// Concise, non-truncating serverInstructions (<=1,800 chars total with JOINT_INSTRUCTIONS)
+// and specialist-first workflow prompts for weak & strong tool-calling VLMs.
 
 export const instructions = (fewshot: boolean): string =>
-	`Finding and outlining custom objects on the user's Mapflow imagery (their MyImagery mosaics or Mapflow basemap dataProviders from list-imagery-sources) with SAM3, Fewshots, and entitled Mapflow specialist models, as on Mapflow interactive's session page: use it for unseen/custom classes or custom definitions (Path 3), or to re-fit and compose models when a standard Mapflow processing fails systematically (Path 2B); normal known-class requests go directly to list-models -> calculate-cost -> start-processing (Path 1). Work in a session (start-session) on one representative image (<= 5 km² sample AOI); its id is a short handle such as s4. Give the user its live page link. The prompt find-objects has the full workflow; in short:
-1. Get the image. list-mosaics lists the user's MyImagery mosaics and shows the user each mosaic's images on a card in the chat (get-mosaic gives one's footprint); a GeoTIFF the user attached or has: upload-image puts it into their MyImagery as a new mosaic (ChatGPT passes the attachment as file; elsewhere follow its answer's next: send the file from your code sandbox or the user's computer, else the user drops it on the card in the chat; a file over its limits.max_file the user uploads on Mapflow's My data page, my_data), then image-status(upload=...) until it is ready. list-sessions lists sessions from either a MyImagery mosaic or a Mapflow basemap dataProvider; each is cut to an area, and one the user names can be used as it is. The area: a mosaic or an image the user clicks on list-mosaics' card, or select-area(mosaic) for one they name, opens its map on the card, whose “Use this area” writes the mosaic and the area into the chat; without a card, view-mosaic shows the mosaic with labelled cells to agree the area on, and view-mosaic(aoi=...) checks it. Then add-image(mosaic, aoi) or add-image(provider=<a dataProvider from list-imagery-sources>, aoi=<bbox or WGS 84 GeoJSON>, zoom=<optional 13..22; default 18 or provider-nearest>); provider imagery is charged with session compute, so follow confirm_required with the user-confirmation flow. image-status until ready, then start-session and view it.
-2. Write your interpretation for the user (what counts with the edge cases, the area of interest, objects or regions and their size, when to stop) and wait for their OK before set-intent.
-3. Then, cheaply: run(texts=["tree"], thr=0.3, scale=2) with plain nouns (by_text says what each finds; curve what each threshold keeps), ×2 for objects under ~100 px; examples only for a kind that is missed or a dense scene: wand(points=[[x, y], ...]), then run(add=["w1", "w2"]).
-4. Then polish: review(by="large") shows the largest outlines; review(fix={add: [[x, y], [x, y]]}) with a point on each object inside one that holds several cuts it there, and shows the next, which is what most raises the score. review(by="cells") goes over the area if objects are visibly missing; a point on one the wand outlines. edit makes the same edits outside a review; combine, transform and select work on whole runs. Finish commits the edits.
-5. Before you report a number: sheet(pick="random") (an outline over two objects or part of one is wrong) and the reviewed cells (else an audit of 6): estimates with their sample sizes. Then finish.
-Bare numbers are in the last picture's pixels. Other models have their own steps when start-session's answer has model.workflow.
-Polishing vs. re-fitting a processing's result on a MyImagery mosaic or Mapflow basemap dataProvider: for localized misses, merged outlines, or scattered false positives (Path 2A, prompt polish-results), add-image(processing=...) makes its session and import-layer(sid, processing=...) brings its objects in for review/edit/wand -> save-layer. For systematic low recall, wrong scale/resolution, threshold mismatch, or cross-class confusion (Path 2B), open a representative <= 5 km² session, inspect mapflow-models(sid), run run-mapflow-model(sid, model, dstRes/scale, params, switches) (follow with wait(sid, run) if still running), compose with other specialist models or SAM3/Fewshots (combine, select, transform, filter), verify (sheet/audit), finish(save=...), and publish (reporting estimated_publish_price_km2 cr/km² before calculate-cost and start-processing). Specialist models are also available inside any Path 3 session as masks, subtractors, or base layers.` +
-	(fewshot
-		? `
-Fewshots, beside SAM3: start-session's models has each model's card. Fewshots (model "fewshot") classifies the image's pixels from your + and − examples alone, no text. Its regions aren't objects, as touching ones merge, so for objects it works through SAM3: combine(mode="seed") outlines what it adds, and select(how="outside") finds SAM3's outlines off it. Regions and textures take it on its own. run(model="fewshot", add=[...]) works on its own query (the first answer has its steps); run(model="sam3") goes back. Its runs are layers like any other. finish takes audit-points for its regions.`
-		: ``) +
-	``;
+	`Interactive Sessions (Path 2A/2B/3, <=5 km² sample AOI):
+1. Intake: list-mosaics (shows visual gallery card in chat) -> get-mosaic (gives geometryId & nativeGsdM) -> quote-image (check credits) -> add-image(mosaic, optional aoi/geometryId; or provider+aoi; or processing) -> image-status(waitSeconds=15) -> start-session (takes .vrt handle, NOT mosaic UUID!).
+2. Model Routing (CHECK SPECIALISTS FIRST!): start-session returns specialists[] and scales[].
+   - Matching specialist (instance: buildings [roofs/houses/sheds/garages], crowns [trees], swimming-pools; semantic masks: roads, water, solars [utility arrays; often misses small rooftop panels], forest, fields, constructions, built-up): treat specialists as a strong fast CANDIDATE (not an automatic winner!). Run matching specialist FIRST, AND for countable individual objects (rooftop solar panels, dense residential roofs, garages) ALSO run 1 SAM3 pass and compare with compare-runs(sid) + sheet(pick='not_in') — pick whichever finds more real separated objects or combine(mode='fill')! Check each model's param scale (0-255 int vs 0-1 float vs 0 binary).
+   - Custom countable objects (airplanes, containers, vehicles, trampolines, trains, playgrounds): run SAM3 (run(texts=[...])).
+   - ${fewshot ? "Regions/textures OR if SAM3 text returns <5 detections: switch IMMEDIATELY to specialist or run(model='fewshot', add=[+ and - examples]). NEVER pan manually 10+ times!" : "If SAM3 text returns <5 detections: try broader nouns, coarser/finer scale, or 2-3 wand examples. NEVER pan manually 10+ times!"}
+3. Scale & Combine: check scales[].window_m (objects must be <0.5*window_m; use 0.25/0.5 for huge objects on <0.1m imagery; NEVER jump to scale=4 unless objects <15px and tiles<=64). Compare 2+ runs with compare-runs(sid). Combine with combine(fill/intersect/subtract/merge — subtract works on objects AND regions, e.g. crowns minus roads). Clean/filter with transform(op='filter'|'simplify'|'regularize_buildings'|...) — NEVER use dissolve/closing on countable individual objects!
+4. Budget & Verify: max 3-4 view zooms and 2-3 review-queue + batch edit rounds. Watch delta.warning so you never regress from your best run! Verify once (sheet(pick='random') + audit${fewshot ? " or audit-points for regions" : ""}), then finish(sid, summary, save?).`;
 
 export const find_objects = (fewshot: boolean): string =>
-	`You find and outline objects on an aerial or satellite image with SAM3, Fewshots, and entitled Mapflow specialist models, through Mapflow interactive's tools, the way its users work on its session page. Use it for Path 3 (unseen/custom classes or a user's custom definition) or Path 2B (re-fitting and composing specialist models when a standard Mapflow processing had systematic low recall, wrong scale/resolution, threshold mismatch, or cross-class confusion); a normal known-class request goes directly to list-models -> calculate-cost -> start-processing (Path 1). Work in one representative session (<= 5 km² sample AOI; start-session; its id is a short handle such as s4) and give the user the live page link from it: they can watch every run there and open it on the session page. Inside any session, mapflow-models(sid) lists entitled specialist models with recommended resolution, params, switches, and live estimated_publish_price_km2 (cr/km²), and run-mapflow-model(sid, model, dstRes/scale, params, switches) runs one asynchronously (follow with wait(sid, run) if still running) as a composable mask, subtractor, or base layer alongside SAM3 and Fewshots (combine, select, transform, filter). Sessions and polish-results work from both MyImagery mosaics and Mapflow basemap dataProviders listed by list-imagery-sources; add-image accepts bbox, view-mosaic cells, or WGS 84 GeoJSON.
+	`Find and outline objects/regions on aerial or satellite imagery in Mapflow Interactive (Path 3 custom classes or Path 2B specialist refit & composition; normal known-class requests go via Path 1: list-models -> calculate-cost -> confirm -> start-processing).
 
-1. Intake. Sessions use one of the user's MyImagery mosaics or a Mapflow basemap dataProvider, cut to an area of interest.
-   - The user's mosaics: list-mosaics lists them (get-mosaic gives one's footprint, get-mosaic-status its images), and shows the user each mosaic's images' previews on its card in the chat: to show the user their images, call it, rather than showing pictures of them one by one. list-sessions lists the sessions already made (a mosaic cut to an area), newest first: use one the user names as it is.
-   - A file the user has (they attached a GeoTIFF to the chat, or name one on their computer): upload-image puts it into their MyImagery as a new mosaic named after it. ChatGPT passes the attachment as file. Elsewhere pass fileName and fileSize, and sha1 if you can compute it (a file already in MyImagery isn't sent again), then follow the answer's next: send the file with its send command from your code sandbox (claude.ai: /mnt/user-data/uploads/...; it reaches the service only if the user allowed its host, so if the command fails, don't retry it: the user drops the same file on the card in the chat) or from the user's computer (Claude Code, Codex). image-status(upload=...) until it is ready: MyImagery checks the file and makes its map layer, a minute or more for a large one. MyImagery takes only georeferenced GeoTIFFs, and the service files up to the answer's limits.max_file: a larger one the user uploads on Mapflow's My data page (the answer's my_data), and you take its mosaic from list-mosaics.
-   - The area: a mosaic or an image the user clicks on list-mosaics' card opens its map there, and select-area(mosaic) shows a mosaic they name on a card in the chat (claude.ai, ChatGPT): the whole mosaic or image is marked when it fits one session, else they draw the area; the card checks it. Its “Use this area” sends a message with the mosaic and the area as [west, south, east, north]: pass them to add-image as they are. Without a card (other clients, or the user sees none): view-mosaic(mosaic) shows the map with its images' outlines and labelled cells (region=[west, south, east, north] zooms in); agree the area with the user as cells of that picture ("B2:D4", with the same region) or in degrees, and view-mosaic(mosaic, aoi=...) checks it: the session's size, ground pixel size and tiles per scale (a prompt runs only at a scale within max_tiles).
-   - add-image(mosaic, aoi, title) or add-image(provider, aoi, zoom) makes the session; provider names come from list-imagery-sources, and aoi accepts a bbox, view-mosaic cells, or WGS 84 GeoJSON (Polygon, MultiPolygon, Feature, FeatureCollection or GeometryCollection); it counts towards the user's sessions of the day. Wait until image-status says it is ready. Then view the whole image.
+STEP 1 — INTAKE & SESSION
+- Existing session image (.vrt from list-sessions): start-session(image=...) directly.
+- New session from MyImagery: list-mosaics -> get-mosaic (gives geometryId & nativeGsdM) -> quote-image -> add-image(mosaic, optional aoi/geometryId; whole mosaic defaults if <=5 km²) -> image-status(waitSeconds=15) -> start-session -> view(sid). Share live_url.
+- Note: view-mosaic returns mosaic.native_gsd_m (true imagery resolution) vs view.preview_gsd_m (thumbnail resolution). Always use native_gsd_m for model resolution checks.
 
-2. Intent. Write your interpretation for the user, briefly:
-   - what counts, with the edge cases ("short dead trees count, shrubs don't");
-   - the area of interest (a part of the image, or all of it);
-   - whether these are objects (cars, trees, buildings) or regions (water, fields, forest), and the size of one in pixels;
-   - when to stop (e.g. "precision and recall both look ≥ 90%").
-   Then stop and wait for the user's answer. Call set-intent only once they have corrected or OK'd it (with the area of interest, which you can give as cells of a preview's grid). Go on without an answer only if the user said up front that you should, or that they can't answer; then say what you assumed.
+STEP 2 — INTENT (brief, 3-4 lines)
+- State what counts + edge cases, AOI, objects vs regions, and stopping criteria. Wait for user OK before set-intent UNLESS the user said to proceed autonomously (then call set-intent with your stated assumption and continue).
 
-3. The phrase and the scale, cheaply: these and the threshold move the score far more than anything after them. run(texts=["tree", "forest"], note="..."): plain nouns of one or two words, several at once if unsure, one per text. by_text says what each finds, and the model ignores what it doesn't know ("tree crown" finds nothing where "tree" finds hundreds). Small words matter too: "solar panels" scored 0.58 where "solar panel" scored 0.19, "vehicle" 0.86 where "car" scored 0.80, so try the plural and a more general word. Then the scale: the model does best where the typical object is 50 to 100 px across at the scale, so ×4 for objects of about 20 px in the image, ×2 for 25 to 50, ×1 for 50 and over. side_px gives the size, and scale_hint says when a run is off. On the benches this rule lost at most 0.04 of F1 against the best scale; always ×2 lost up to 0.28, and on objects of 20 px ×4 gave 0.78 where ×2 gave 0.51, with no other help. Too fine merges them: 0.80 fell to 0.44 at ×4 on objects of 50 px. Regions (water, fields, forest), ÷2 or ÷4. Each run answers curve (what each threshold would keep) and a small overview.
+STEP 3 — MODEL CHOICE (CHECK SPECIALISTS FIRST — DO NOT DEFAULT BLINDLY TO SAM3!)
+Inspect start-session.specialists[] immediately:
+1. SPECIALIST MATCH -> call mapflow-models(sid) and run-mapflow-model FIRST!
+   - INSTANCE specialists (separate individual objects):
+     * buildings, roofs, houses, slum structures -> model="buildings" (for subtypes like garages/sheds, filter by maxArea/minArea or compare with SAM3!)
+     * trees, tree crowns, individual trees -> model="crowns"
+     * swimming pools -> model="swimming-pools"
+   - SEMANTIC MASK specialists (connected regions — merge touching objects):
+     * roads -> model="roads" | water -> model="water" | forest -> model="forest" | fields -> model="fields" | construction -> model="constructions" | built-up -> model="built-up" | solar panels -> model="solars"
+   - ALWAYS check each model's param scale from mapflow-models: buildings/roads/water take 0-255 integer thresholds; crowns takes foreground_threshold (0-1), expected_radius_px, h_maxima_threshold; solars/forest/built-up/constructions are binary masks (threshold=0); swimming-pools takes 0-1 float.
+   - CRITICAL FOR COUNTABLE OBJECTS (NO SPECIALIST BIAS!): treat a specialist as a fast CANDIDATE, NOT an automatic winner! Whenever a specialist is a semantic mask (like solars, which is trained on utility farms and often misses small rooftop panels!) OR merges touching buildings/roofs, ALWAYS also run 1 SAM3 pass (respecting scales[].window_m, tiles <= 250) and call compare-runs(sid) + sheet(run=<higher_count>, pick="not_in", other=<lower_count>). If >=50% of the extra detections are real separated targets, PICK THE HIGHER-RECALL RUN or combine(runs=[higher, lower], mode="fill") — NEVER prefer a lower-recall/merged specialist run just because it is a specialist! NEVER use transform(op="dissolve") or "closing" on countable individual objects!
+   - Tune 1-2 specialist parameter/dstRes variations (e.g. for crowns try adjusting expected_radius_px & foreground_threshold; for roads/buildings try threshold +-30). Combine with SAM3 via combine(mode="fill") if recall lags, or combine(mode="subtract") to cut out cross-class false positives (e.g. subtract roads from crowns/buildings)!
+2. COUNTABLE CUSTOM OBJECTS (no specialist: airplanes, containers, vehicles, trampolines, trains, playgrounds):
+   - Start with SAM3: run(texts=[1-2 plain nouns, try plural + synonym], scale=<from Step 4>, thr=0.5).
+   - Check recall & precision quickly via 1 overview + 1 sheet(pick="random") + 1 sheet(pick="borderline", at=0.35).
+   - If precision is high (>85%) but recall is low -> LOWER thr (0.25-0.35) instead of raising it!
+   - If precision is low -> RAISE thr (0.6-0.75) ONLY after checking that recall doesn't collapse (watch delta.warning!).
+   - If SAM3 text returns <5 detections -> DO NOT manually pan/wand! Immediately check if a specialist fits (e.g. buildings for garages/sheds)${fewshot ? ' or switch to run(model="fewshot", add=[3-5 + points/polygons, 4-6 - points])' : " or add 2-3 wand examples"}.
+3. CONTINUOUS REGIONS / TEXTURES (railways, walls, bare soil, no specialist):
+   - Try SAM3 at lower thr (0.3-0.4) at coarser scale (0.5/1)${fewshot ? ' AND/OR run(model="fewshot", add=[+ and - examples]) (move Fewshot thr by 0.01-0.02 only!)' : ""}. Compare with compare-runs(sid)!
 
-4. The threshold. It can go either way from 0.5, 0.15 to 0.8 on the benches, and often should go up: where a random sheet shows false ones, raise it (vehicles 0.67 at 0.5, 0.86 at 0.8; solar panels 0.49 at 0.5, 0.58 at 0.7), and where many are missed lower it (dense small trees 0.61 at 0.5, 0.78 at 0.25). sheet(pick="borderline", at=0.4) shows the objects around a threshold with no run for it, curve how many it would keep; set thr where they turn from right to wrong. One or two sheets are enough: what is left costs one delete later.
+STEP 4 — SCALE RULE (USE start-session.scales[].window_m!)
+- Every entry in scales[] gives {scale, gsd_m, window_m, tiles}.
+- Objects MUST be smaller than 0.5 * window_m and ideally 40-100 px across at the chosen scale.
+- Large objects (playgrounds, sports fields, large water/forest, 30-100m) on high-res imagery (<0.15 m/px): use COARSER scale 0.5 or 0.25 so the whole object fits in one window and tiles stay small!
+- Medium objects (buildings, crowns, trains, airplanes): scale 1 or 2.
+- Small objects (vehicles, containers, trampolines): scale 2.
+- NEVER use scale=4 unless objects are tiny (<15 px at x1) AND scales[4].tiles <= 64!
 
-5. Examples, only when a kind is missed or a dense scene gives few objects: they can do far more than any threshold there, and elsewhere often make things worse, so skip them if the text does well. wand(points=[[x, y], ...]) on 2 or 3 objects that look different, then run(add=["w1", "w2"]); compare with the run before on a random sheet, and go back with run(restore="r4") if it is no better. Negatives ("-r2.7") can suppress real objects too: delete in the polish rather. Stop at the second run that doesn't clearly help: what is left is cheaper to fix by hand. Other things that may help, one call each: combine(mode="fill") when two runs find different objects; a slightly lower maskThr when outlines stop short of the edges; filter by size or compactness only for a clear kind of junk, as it took real objects with it on the benches. Only where the wand fails, draw: edit(draw=[{"points": [[x, y], ...], "smooth": true}]).
+STEP 5 — COMPARE, COMBINE & TRANSFORM (BEAT SINGLE-PASS RUNS!)
+- Whenever you have 2+ ready runs, call compare-runs(sid) to compare counts, area_m2, scores, and overlap!
+- combine(runs=[a, b], mode=...):
+  * fill: adds objects from b that a missed (great for specialist + SAM3 recall boost!).
+  * intersect / vote: keeps agreed objects to kill false positives.
+  * subtract: cuts runs[1..] polygons out of runs[0] — works on BOTH objects AND regions (e.g. crowns or buildings minus roads!).
+  * ${fewshot ? "seed: outlines missed objects inside a Fewshot mask via SAM3 wand.\n  * " : ""}merge: multi-class publishable layer tagging object_type.
+- transform(op=...): reusable, publishable cleanup creating normal run r<k+1> (inherits audit checks!):
+  * op="filter" (minArea/maxArea/minScore/minCompactness/inAoi)
+  * geometry ops: regularize_buildings, rectangles, simplify, smooth, split_necks (round objects only), opening, closing, fill_holes, remove_overlaps, overture_mask.
+- NEVER finish on a worse run: if delta.warning fires (>40% drop) or compare-runs shows a regression, pick the better earlier run!
 
-6. ` +
-	(fewshot
-		? `Fewshots, only if, at the right scale, many outlines are still false or many objects have no outline. Fewshots classifies the image's pixels from your + and − examples, no text. Its regions merge touching objects, and its mask can look blotchy or lie over a whole forest: judge what comes of it, not its look. run(model="fewshot", add=[...]): + on objects, − on what surrounds them and what looks like them; its first answer has its steps. Then, one call and one sheet each:
-   - Many false outlines: select(run="r3", other="r9", how="outside") and a sheet of those; delete them if they are wrong. With clicks well placed it raised F1 from 0.80 to 0.97 and from 0.83 to 0.87, and it cost real objects where the mask covered little.
-   - Objects with no outline: combine(runs=["r3", "r9"], mode="seed") adds the wand's outlines of what the mask adds, as a selection; judge one sheet of it, and edit(delete=["sel4"]) if mostly wrong. It gains little once the scale is right (0.78 to 0.80).
-Regions and textures (water, fields, forest, roads, bare soil) take Fewshots on its own. run(model="sam3") goes back to SAM3.
+STEP 6 — TIGHT POLISH BUDGET (NO ENDLESS LOOPS OR OVER-EDITING!)
+- Hard budget: MAX 3-4 view zooms and MAX 2-3 review-queue + batch edit rounds per session!
+- Only edit a clean model run if random sheet shows >10% obvious errors or review-queue(by="large") shows clear multi-object merges — do NOT delete borderline true objects or over-edit a strong run!
+- Fix merged outlines with review-queue(by="large") -> batch edit(add=[[x1,y1],[x2,y2],...], delete=[...]).
+- Fix systemic errors with models/params/combine/transform, NEVER by hand-panning 20+ cells.
 
-7. The polish, on the round you chose (say which and why: the polish starts from it, and its config, finish(save=...), keeps the steps up to it, not the edits after it); from here these are the steps of the prompt polish-results, kept short: in real sessions on the benches it moved F1 by -0.07 to +0.05, and lost when it cut what was one object.
-   - First the merged outlines: review(by="large") shows the largest, 20 on a picture, close up, two pictures in all. A quarter to a half of them hold two or more objects. Cut those you can see are several: a waist, lobes, several tops; a needless cut costs about as much as a missed one. For each, review(fix={add: [[x, y], [x, y]]}) with one point on each object in it, in that picture's pixels: it cuts there, along the edges between them, and shows the next. A point on each scored up to 0.16 higher on the benches than saying only how many ({split: [{id: "r3.12", parts: 2}]}), so that is for when you can't tell where. Delete what is no object in the same fix ({delete: ["r3.12"]}). Go on until it says done.
-   - Then what is missing. Where objects are few and far between (under about 100 on a large image), don't walk the image: what is missed is mostly just under the threshold, so sheet(pick="borderline", at=<lower>), then edit(copy=["r3.b4", ...]) the real ones; and look at all of them on sheets (pick="top", then "bottom") to delete false ones. Where they are many and the overview or an audit shows some with no outline, review(by="cells") goes over the area, one call a cell: review(fix={delete: [12, 15], add: [[x, y], ...], merge: [[4, 5]]}), until it says it is done; a point on an object without its own outline is about 15 tokens and almost always takes the right object. A cell where you see nothing to do takes review(). Numbers are those on the picture; points are its pixels.
-   - Don't stop to look at each edit: the answer names what is odd, and you can fix that in the next call. Zoom (view with a region) only where you are in real doubt, at most a few times: each picture stays in the conversation for the rest of the session.
+STEP 7 — VERIFY ONCE & FINISH
+- Objects: 1 sheet(pick="random") (precision) + 1 audit(cells=6) (recall, unless cells were reviewed).
+- ${fewshot ? "Regions (Fewshot/water/roads): audit-points (label ALL points 1..N) or sheet + audit.\n- " : ""}Call finish(sid, run=<best_run>, summary=..., save=<name if reusable>) and report count/area, estimates, chosen model/params, and links.
+- For scale-up beyond 5 km²: publish(config=...) -> report estimated_publish_price_km2 -> calculate-cost -> wait for user confirmation -> start-processing. For project layer: save-layer -> layer-status.
 
-8. Check once, at the end, before you report any number. Precision: sheet(pick="random"); an outline is right only when it covers one whole object. Misses: the cells you reviewed count, else audit with 6 cells: every object without an outline of its own is one. Report both as estimates with their sample sizes. Don't check again after small edits: the checks hold for them. finish refuses a run nobody checked unless you pass unverified=true, which is only for a quick count the user asked for.
-
-9. Finish. Give the count or area, the estimates and the final query, and call finish with a short summary; it commits the edits and gives the export links. Offer to save the run as a config (finish with save="a name"): its query, settings, resolution and steps, to run on other images (start-session with copyQuery={"session": "s4"} or {"config": "a name"}).
-
-10. Into the project, when the user wants the result there: save-layer(sid, name="a name") saves the finished run (any other with run="r4") as a new layer of their project; save-layer(workflow=<its id>) gives the import's state until it is OK.
-
-11`
-		: `The polish, on the round you chose (say which and why: the polish starts from it, and its config, finish(save=...), keeps the steps up to it, not the edits after it); from here these are the steps of the prompt polish-results, kept short: in real sessions on the benches it moved F1 by -0.07 to +0.05, and lost when it cut what was one object.
-   - First the merged outlines: review(by="large") shows the largest, 20 on a picture, close up, two pictures in all. A quarter to a half of them hold two or more objects. Cut those you can see are several: a waist, lobes, several tops; a needless cut costs about as much as a missed one. For each, review(fix={add: [[x, y], [x, y]]}) with one point on each object in it, in that picture's pixels: it cuts there, along the edges between them, and shows the next. A point on each scored up to 0.16 higher on the benches than saying only how many ({split: [{id: "r3.12", parts: 2}]}), so that is for when you can't tell where. Delete what is no object in the same fix ({delete: ["r3.12"]}). Go on until it says done.
-   - Then what is missing. Where objects are few and far between (under about 100 on a large image), don't walk the image: what is missed is mostly just under the threshold, so sheet(pick="borderline", at=<lower>), then edit(copy=["r3.b4", ...]) the real ones; and look at all of them on sheets (pick="top", then "bottom") to delete false ones. Where they are many and the overview or an audit shows some with no outline, review(by="cells") goes over the area, one call a cell: review(fix={delete: [12, 15], add: [[x, y], ...], merge: [[4, 5]]}), until it says it is done; a point on an object without its own outline is about 15 tokens and almost always takes the right object. A cell where you see nothing to do takes review(). Numbers are those on the picture; points are its pixels.
-   - Don't stop to look at each edit: the answer names what is odd, and you can fix that in the next call. Zoom (view with a region) only where you are in real doubt, at most a few times: each picture stays in the conversation for the rest of the session.
-
-7. Check once, at the end, before you report any number. Precision: sheet(pick="random"); an outline is right only when it covers one whole object. Misses: the cells you reviewed count, else audit with 6 cells: every object without an outline of its own is one. Report both as estimates with their sample sizes. Don't check again after small edits: the checks hold for them. finish refuses a run nobody checked unless you pass unverified=true, which is only for a quick count the user asked for.
-
-8. Finish. Give the count or area, the estimates and the final query, and call finish with a short summary; it commits the edits and gives the export links. Offer to save the run as a config (finish with save="a name"): its query, settings, resolution and steps, to run on other images (start-session with copyQuery={"session": "s4"} or {"config": "a name"}).
-
-9. Into the project, when the user wants the result there: save-layer(sid, name="a name") saves the finished run (any other with run="r4") as a new layer of their project; save-layer(workflow=<its id>) gives the import's state until it is OK.
-
-10`) +
-	`. Over more imagery, when the user wants these objects beyond this session's area: publish(config="a name") makes the saved config one of their models on Mapflow, to run over any of their imagery as their other models do; report estimated_publish_price_km2 (cr/km²), then calculate-cost, wait for user confirmation, and start-processing. Its result can be polished in turn, as any layer (the prompt polish-results).
-
-Be brief between calls, a line at most: what you write and every picture stay in the conversation, and a long one can run out of room. Coordinates: bare numbers are in the pixels of the last picture with pixels (name another with preview="p4", or "image"); grid cells work too ("B2", "B2:C3"). Budget: when a result carries "budget", tell the user where you are and ask whether to go on. Corrections: when a result carries user_marks (clicked points or multi-selected objects with free-form feedback), act on them first — during model/prompt tuning decide whether to call SAM 3 / Fewshot / specialist run adjustments, and during polishing (or localized object feedback) add points with edit(add=..., preview="image") or apply the requested change to those IDs (edit / transform(ids=...)).`;
+Keep text between tool calls to 1 concise line. Act immediately on any user_marks feedback.`;
 
 export const polish_results = (_fewshot: boolean): string =>
-	`You polish a layer of objects on an aerial or satellite image through Mapflow interactive's tools, the way a reviewer works: the shapes are given, and you fix what is wrong with them. Use this workflow (Path 2A) for localized misses, merged outlines, or scattered false positives from processings on MyImagery mosaics or Mapflow basemap dataProviders listed by list-imagery-sources: cut outlines that hold several objects, outline objects that were missed, delete what is no object and redraw what is wrong, then check the result with estimates of its precision and recall and save-layer. If instead a Mapflow processing suffers from systematic low recall, wrong scale/resolution, threshold mismatch, or cross-class confusion (e.g. trees on roads, false roofs), escalate to Path 2B: open a representative <= 5 km² session, inspect mapflow-models(sid), run run-mapflow-model with tuned dstRes/params/switches and compose/subtract other specialist models or SAM3/Fewshots (combine, select, transform), verify (sheet/audit), finish(save=...), and publish (reporting estimated_publish_price_km2 cr/km² before calculate-cost and start-processing). Work in one session (start-session; its id is a short handle such as s4) and give the user the live page link from it.
+	`Polish an existing layer of objects in Mapflow Interactive (Path 2A: localized misses, merged outlines, or scattered false positives).
+If instead the processing has systematic low recall, wrong scale/resolution, threshold mismatch, or cross-class confusion, escalate to Path 2B (mapflow-models -> run-mapflow-model -> combine/transform -> finish(save) -> publish).
 
-1. The image and the layer. The image as find-objects' intake brings it in, then start-session on it. A processing's result (on a MyImagery mosaic or Mapflow basemap dataProvider): add-image(processing=<its id>) makes the session over its imagery and area (if its area exceeds 5 km², pass a representative aoi no larger than 5 km² within it), then import-layer(sid, processing=<its id>) brings its objects in; classes=["..."] keeps those of a result that holds several (its first answer names them). The layer is a run of the session (the round find-objects ended at), or a file: import-layer(sid, url="https://...") for a link, or import-layer(sid, content=<the file's bytes in base64>, name="crowns.gpkg"); GeoJSON, a GeoPackage or a zipped Shapefile, in any CRS. It comes in as a run with the file's class and score where it has them, and every tool takes it. A layer without scores has no threshold and no borderline, top or bottom sheets: skip what needs them. The wand works anywhere on the image: its tiles are encoded when the review reaches them. View the layer.
+1. Intake: add-image(processing=<id>, optional aoi/geometryId if >5 km²) -> image-status(waitSeconds=15) -> start-session -> import-layer(sid, processing=<id>, classes?) -> view(sid). Share live_url.
+2. Intent: state edge cases, AOI, and stopping criteria; wait for user OK unless told to proceed.
+3. Polish (keep short — max 2-3 review-queue + batch edit rounds, max 3-4 view zooms):
+   - Merged outlines first: review-queue(sid, by="large") -> cut clearly merged outlines in one batch edit(add=[[x1,y1],[x2,y2],...], delete=[...]). Never split a single object.
+   - Localized misses: for sparse scored layers (<100), sheet(pick="borderline", at=<lower>) -> edit(copy=[...]); for dense/unscored misses, review-queue(sid, by="cells") -> batch edit(add/delete/merge).
+   - Watch delta.warning so edits never regress the layer.
+4. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), then save-layer(sid, name=...) -> layer-status(sid, workflow=...).`;
 
-2. Intent. Write your interpretation for the user, briefly:
-   - what counts, with the edge cases ("short dead trees count, shrubs don't");
-   - the area of interest (a part of the image, or all of it);
-   - whether these are objects (cars, trees, buildings) or regions (water, fields, forest), and the size of one in pixels;
-   - when to stop (e.g. "precision and recall both look ≥ 90%").
-   Then stop and wait for the user's answer. Call set-intent only once they have corrected or OK'd it (with the area of interest, which you can give as cells of a preview's grid). Go on without an answer only if the user said up front that you should, or that they can't answer; then say what you assumed.
-
-3. The polish, kept short: in real sessions on the benches it moved F1 by -0.07 to +0.05, and lost when it cut what was one object.
-   - First the merged outlines: review(by="large") shows the largest, 20 on a picture, close up, two pictures in all. A quarter to a half of them hold two or more objects. Cut those you can see are several: a waist, lobes, several tops; a needless cut costs about as much as a missed one. For each, review(fix={add: [[x, y], [x, y]]}) with one point on each object in it, in that picture's pixels: it cuts there, along the edges between them, and shows the next. A point on each scored up to 0.16 higher on the benches than saying only how many ({split: [{id: "r3.12", parts: 2}]}), so that is for when you can't tell where. Delete what is no object in the same fix ({delete: ["r3.12"]}). Go on until it says done.
-   - Then what is missing. Where objects are few and far between (under about 100 on a large image), don't walk the image: what is missed is mostly just under the threshold, so sheet(pick="borderline", at=<lower>), then edit(copy=["r3.b4", ...]) the real ones; and look at all of them on sheets (pick="top", then "bottom") to delete false ones. Where they are many and the overview or an audit shows some with no outline, review(by="cells") goes over the area, one call a cell: review(fix={delete: [12, 15], add: [[x, y], ...], merge: [[4, 5]]}), until it says it is done; a point on an object without its own outline is about 15 tokens and almost always takes the right object. A cell where you see nothing to do takes review(). Numbers are those on the picture; points are its pixels.
-   - Don't stop to look at each edit: the answer names what is odd, and you can fix that in the next call. Zoom (view with a region) only where you are in real doubt, at most a few times: each picture stays in the conversation for the rest of the session.
-
-4. Check once, at the end, before you report any number. Precision: sheet(pick="random"); an outline is right only when it covers one whole object. Misses: the cells you reviewed count, else audit with 6 cells: every object without an outline of its own is one. Report both as estimates with their sample sizes. Don't check again after small edits: the checks hold for them. finish refuses a run nobody checked unless you pass unverified=true, which is only for a quick count the user asked for.
-
-5. Finish. Give the count or area, the estimates and the final query, and call finish with a short summary; it commits the edits and gives the export links. Offer to save the run as a config (finish with save="a name"): its query, settings, resolution and steps, to run on other images (start-session with copyQuery={"session": "s4"} or {"config": "a name"}).
-
-6. Into the project, when the user wants the result there: save-layer(sid, name="a name") saves the finished run (any other with run="r4") as a new layer of their project; save-layer(workflow=<its id>) gives the import's state until it is OK.
-
-Be brief between calls, a line at most: what you write and every picture stay in the conversation, and a long one can run out of room. Coordinates: bare numbers are in the pixels of the last picture with pixels (name another with preview="p4", or "image"); grid cells work too ("B2", "B2:C3"). Budget: when a result carries "budget", tell the user where you are and ask whether to go on. Corrections: when a result carries user_marks (clicked points or multi-selected objects with free-form feedback), act on them first — during model/prompt tuning decide whether to call SAM 3 / Fewshot / specialist run adjustments, and during polishing (or localized object feedback) add points with edit(add=..., preview="image") or apply the requested change to those IDs (edit / transform(ids=...)).`;
-
-/** The prompts' names, titles, descriptions and arguments. */
 export const PROMPTS = {
 	"find-objects": {
 		name: "find-objects",
 		title: "Find objects on an image",
 		description:
-			"The workflow for finding and outlining objects with these tools.",
+			"Specialist-first workflow for finding and outlining objects/regions in Mapflow Interactive.",
 		arguments: [
 			{
 				name: "task",
-				description: "What to find, if you know already",
+				description: "What to find, if known",
 				required: false,
 			},
 		],
@@ -119,12 +106,11 @@ export const PROMPTS = {
 		name: "polish-results",
 		title: "Polish a layer of objects",
 		description:
-			"The workflow for polishing a layer, a model's round or a file's: the review queue, edits in batches, the audit,\n    finish, and the project.",
+			"Workflow for polishing an existing processing or vector layer via review-queue, batch edit, audit, finish, and save-layer.",
 		arguments: [
 			{
 				name: "task",
-				description:
-					"The image, the layer (a run or a file) and what counts, if you know already",
+				description: "Image, layer/processing ID, and target criteria",
 				required: false,
 			},
 		],
