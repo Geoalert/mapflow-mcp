@@ -29,6 +29,9 @@ export const catalogOutputSchema = api
 export const mosaicOutputSchema = api.mosaicDetailsSchema.extend({
 	geometry: aoiSchema.optional(),
 	geometrySummary: geometrySummarySchema.nullable(),
+	nativeGsdM: z
+		.union([z.number(), z.array(z.number()).min(2).max(2)])
+		.nullish(),
 	...outputNoticeFields,
 });
 export function presentImage(

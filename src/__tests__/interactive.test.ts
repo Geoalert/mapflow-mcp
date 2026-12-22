@@ -9,6 +9,7 @@ import { addressOf, TOOLSET } from "../interactive/client.js";
 import {
 	type InteractiveConfig,
 	readInteractiveConfig,
+	serverInstructions,
 } from "../interactive/index.js";
 import { PROSE } from "../interactive/prose.js";
 import { ROUTES } from "../interactive/tools.js";
@@ -201,7 +202,7 @@ test("a tool calls its route as the user and answers as the model reads it", asy
 		run: "r1",
 		status: "ready",
 		count: 3,
-		next: 'wait(sid, run="r1") for the rest',
+		next: 'wait(sid, run="r1", timeout=45) for the rest',
 		query: { maskThr: 0.5 },
 	});
 	expect(content[1]).toEqual({
@@ -223,6 +224,281 @@ test("a tool calls its route as the user and answers as the model reads it", asy
 		},
 		"mapflow-interactive/image_url": `${APP}/agent/S123/img/p1.jpg`,
 	});
+});
+
+test("Mapflow specialist models list with or without a session id", async () => {
+	answer = (u) =>
+		u.pathname === "/api/agent/v2/mapflow-models" && u.searchParams.has("sid")
+			? envelope({
+					models: [{ id: "buildings" }],
+					next: { step: "mapflow-models" },
+				})
+			: envelope({ models: [], next: { step: "mapflow-models-none" } });
+	const c = await connect();
+	const withoutSid = await c.callTool({
+		name: "mapflow-models",
+		arguments: {},
+	});
+	const withSid = await c.callTool({
+		name: "mapflow-models",
+		arguments: { sid: "s4" },
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(
+		calls.map((s) => `${s.method} ${s.url.pathname}${s.url.search}`),
+	).toEqual([
+		"GET /api/agent/v2/mapflow-models",
+		"GET /api/agent/v2/mapflow-models?sid=s4",
+	]);
+	expect(JSON.parse(text(withoutSid)).next).toContain(
+		"No specialist models enabled here",
+	);
+	expect(JSON.parse(text(withSid)).next).toContain("run-mapflow-model(");
+});
+
+test("run-mapflow-model forwards tunings and defaults, and words its next step", async () => {
+	let runNumber = 0;
+	answer = (u) => {
+		if (u.pathname !== "/api/agent/v2/sessions/s4/mapflow-runs")
+			return undefined;
+		runNumber += 1;
+		return envelope(
+			runNumber === 1
+				? { run: "r8", status: "running", next: { step: "wait", run: "r8" } }
+				: { run: "r9", status: "done", next: { step: "run-mapflow-model" } },
+		);
+	};
+	const c = await connect();
+	const running = await c.callTool({
+		name: "run-mapflow-model",
+		arguments: {
+			sid: "s4",
+			model: "buildings",
+			dstRes: 0.25,
+			params: { threshold: 0.35, min_area_m2: 15 },
+			switches: { nms: false },
+			timeout: 20,
+			note: "finer resolution",
+		},
+	});
+	const done = await c.callTool({
+		name: "run-mapflow-model",
+		arguments: { sid: "s4", model: "crowns" },
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((s) => `${s.method} ${s.url.pathname}`)).toEqual([
+		"POST /api/agent/v2/sessions/s4/mapflow-runs",
+		"POST /api/agent/v2/sessions/s4/mapflow-runs",
+	]);
+	expect(calls.map((s) => s.body)).toEqual([
+		{
+			model: "buildings",
+			dstRes: 0.25,
+			params: { threshold: 0.35, min_area_m2: 15 },
+			switches: { nms: false },
+			timeout: 20,
+			note: "finer resolution",
+		},
+		{ model: "crowns", timeout: 40, note: "" },
+	]);
+	expect(JSON.parse(text(running))).toMatchObject({
+		status: "running",
+		next: 'wait(sid, run="r8", timeout=45) for the rest',
+	});
+	expect(JSON.parse(text(done))).toMatchObject({
+		status: "done",
+		next: expect.stringContaining("compare-runs(sid)"),
+	});
+});
+
+test("run-mapflow-model rejects values outside its schema before calling the app", async () => {
+	const c = await connect();
+	for (const invalid of [
+		{ dstRes: 0 },
+		{ scale: 0 },
+		{ scale: 9 },
+		{ timeout: -1 },
+		{ model: "" },
+	]) {
+		const result = await c.callTool({
+			name: "run-mapflow-model",
+			arguments: { sid: "s4", model: "buildings", ...invalid },
+		});
+		expect(result.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(0);
+});
+
+test("transform accepts enrichment and Overture operations and forwards their options", async () => {
+	const c = await connect();
+	const operations = [
+		"buildings_heights",
+		"buildings_classify",
+		"forest_heights",
+		"regularize_buildings",
+		"overture_mask",
+	];
+	for (const op of operations) {
+		const arguments_ =
+			op === "overture_mask"
+				? {
+						sid: "s4",
+						op,
+						dstRes: 0.25,
+						overtureLayer: "roads",
+						overtureMode: "subtract",
+					}
+				: { sid: "s4", op };
+		await c.callTool({ name: "transform", arguments: arguments_ });
+	}
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((s) => s.body)).toEqual([
+		{
+			op: "buildings_heights",
+			overtureMode: "load",
+			unit: "px",
+			inAoi: false,
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "buildings_classify",
+			overtureMode: "load",
+			unit: "px",
+			inAoi: false,
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "forest_heights",
+			overtureMode: "load",
+			unit: "px",
+			inAoi: false,
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "regularize_buildings",
+			overtureMode: "load",
+			unit: "px",
+			inAoi: false,
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+		{
+			op: "overture_mask",
+			dstRes: 0.25,
+			overtureLayer: "roads",
+			overtureMode: "subtract",
+			unit: "px",
+			inAoi: false,
+			iterations: 2,
+			minIou: 0.8,
+			note: "",
+		},
+	]);
+
+	for (const invalid of [
+		{ dstRes: 0 },
+		{ overtureLayer: "railways" },
+		{ overtureMode: "replace" },
+		{ op: "overture" },
+	]) {
+		const result = await c.callTool({
+			name: "transform",
+			arguments: { sid: "s4", op: "overture_mask", ...invalid },
+		});
+		expect(result.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(5);
+});
+
+test("the joint instructions describe all four routing paths", () => {
+	const text = serverInstructions(config()) ?? "";
+	expect(text).toContain("Path 1 (Standard Processing");
+	expect(text).toContain("Path 2A (Polish");
+	expect(text).toContain("Path 2B (Re-fit");
+	expect(text).toContain("Path 3 (Custom/unseen");
+	expect(text).toContain("calculate-cost -> ask user confirmation");
+	expect(text).toContain("add-image");
+	expect(text).toContain("start-session");
+});
+
+test("add-image confirms its credit price and validates confirmPrice", async () => {
+	answer = () =>
+		envelope({
+			confirm_required: true,
+			next: {
+				step: "add-image-confirm",
+				priceCredits: 12,
+				balance: 40,
+				enoughCredits: true,
+			},
+		});
+	const c = await connect();
+	const confirmed = await c.callTool({
+		name: "add-image",
+		arguments: { mosaic: "m1", aoi: [1, 2, 3, 4], confirmPrice: 12 },
+	});
+	const call = seen.find((s) => s.url.origin === APP) as Seen;
+	expect(call.method).toBe("POST");
+	expect(call.url.pathname).toBe("/api/agent/v2/images");
+	expect(call.body).toEqual({
+		mosaic: "m1",
+		aoi: [1, 2, 3, 4],
+		confirmPrice: 12,
+	});
+	expect(JSON.parse(text(confirmed))).toEqual({
+		confirm_required: true,
+		next: "Tell the user this session costs 12 credits. Current balance: 40 credits. Wait for their explicit confirmation, then call add-image again with confirmPrice=12.",
+	});
+
+	for (const confirmPrice of [0, 1.5]) {
+		const invalid = await c.callTool({
+			name: "add-image",
+			arguments: { mosaic: "m1", confirmPrice },
+		});
+		expect(invalid.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(1);
+});
+
+test("add-image forwards basemap providers, zoom, and GeoJSON AOIs", async () => {
+	const c = await connect();
+	const aois = [
+		{ type: "Polygon", coordinates: [] },
+		{ type: "MultiPolygon", coordinates: [] },
+		{ type: "Feature", geometry: null, properties: {} },
+		{ type: "FeatureCollection", features: [] },
+		{ type: "GeometryCollection", geometries: [] },
+	];
+	for (const aoi of aois) {
+		const result = await c.callTool({
+			name: "add-image",
+			arguments: { provider: "Mapbox", zoom: 20, aoi },
+		});
+		expect(result.isError).not.toBe(true);
+	}
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((call) => call.body)).toEqual(
+		aois.map((aoi) => ({ provider: "Mapbox", zoom: 20, aoi })),
+	);
+
+	for (const invalid of [
+		{ provider: "x".repeat(121) },
+		{ provider: "Mapbox", zoom: 12 },
+		{ provider: "Mapbox", zoom: 23 },
+		{ provider: "Mapbox", zoom: 18.5 },
+		{ provider: "Mapbox", aoi: [1, 2, 3] },
+	]) {
+		const result = await c.callTool({ name: "add-image", arguments: invalid });
+		expect(result.isError).toBe(true);
+	}
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(aois.length);
 });
 
 test("image-status of an upload is its own route; start-session's cards are filled in", async () => {
@@ -250,7 +526,7 @@ test("image-status of an upload is its own route; start-session's cards are fill
 		calls.map((s) => `${s.method} ${s.url.pathname}${s.url.search}`),
 	).toEqual([
 		"GET /api/agent/v2/uploads/u1",
-		"GET /api/agent/v2/images/harbour-1.vrt?preview=true",
+		"GET /api/agent/v2/images/harbour-1.vrt?preview=true&waitSeconds=15",
 	]);
 	const started = await c.callTool({
 		name: "start-session",
@@ -262,12 +538,9 @@ test("image-status of an upload is its own route; start-session's cards are fill
 		"finds",
 		"well",
 		"badly",
-		"speed",
 		"tunes",
 	]);
-	expect(data.next).toStartWith(
-		"tell the user the live page link and view the whole image; then write down",
-	);
+	expect(data.next).toContain("view(sid)");
 });
 
 test("the app's refusal is the tool's error in its words; a busy app, a refused sign-in and a timeout say so", async () => {
@@ -310,30 +583,17 @@ test("the app's refusal is the tool's error in its words; a busy app, a refused 
 		text(await c.callTool({ name: "wait", arguments: { sid: "s4" } })),
 	);
 	expect(late.code).toBe("TIMEOUT");
-	expect(late.message).toContain("call wait for it");
+	expect(late.message).toContain("call wait(sid, run) for it");
 });
 
-test("an argument a tool doesn't take reaches the app, which says which it takes", async () => {
-	answer = () =>
-		Response.json(
-			{
-				code: "refused",
-				message:
-					"filter takes no min_area (minArea, not min_area); it takes ...",
-			},
-			{ status: 422 },
-		);
+test("an argument a tool doesn't take is rejected cleanly by strict schema validation", async () => {
 	const c = await connect();
 	const result = await c.callTool({
-		name: "filter",
-		arguments: { sid: "s4", min_area: 3 },
+		name: "transform",
+		arguments: { sid: "s4", op: "filter", min_area: 3 },
 	});
-	expect((seen.find((s) => s.url.origin === APP) as Seen).body).toEqual({
-		min_area: 3,
-		unit: "px",
-		inAoi: false,
-	});
-	expect(text(result)).toStartWith("filter takes no min_area");
+	expect(result.isError).toBe(true);
+	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(0);
 });
 
 test("the card: its page from the app's address, its sandbox's domains, and on list-mosaics", async () => {
@@ -353,12 +613,18 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		`{"base":"${APP}","brand":"Mapflow interactive","platform":true}`,
 	);
 	expect(page.text).toContain("Leaflet 1.9.4");
+	expect(page.text).toContain("W.tool === 'run-mapflow-model'");
 	expect(page.text).not.toContain("url(images/");
 	expect(page._meta.ui).toEqual({
 		csp: { connectDomains: [APP], resourceDomains: [APP, MAPFLOW] },
 		prefersBorder: true,
 	});
 	const tools = (await c.listTools()).tools;
+	expect(tools.find((t) => t.name === "run-mapflow-model")?._meta).toEqual({
+		ui: { resourceUri: CARD_URI },
+		"ui/resourceUri": CARD_URI,
+		"openai/outputTemplate": CARD_URI,
+	});
 	expect(tools.find((t) => t.name === "list-mosaics")?._meta).toEqual({
 		ui: { resourceUri: CARD_URI },
 		"ui/resourceUri": CARD_URI,
@@ -391,12 +657,23 @@ test("without the app: the platform's tools alone, no instructions, no card", as
 test("without a Fewshot model its tool and arguments are left out", async () => {
 	const off = await connect(config({ MAPFLOW_INTERACTIVE_FEWSHOT: "0" }));
 	const tools = (await off.listTools()).tools;
+	expect(
+		tools
+			.filter((t) => ["mapflow-models", "run-mapflow-model"].includes(t.name))
+			.map((t) => t.name)
+			.sort(),
+	).toEqual(["mapflow-models", "run-mapflow-model"]);
 	expect(tools.some((t) => t.name === "audit-points")).toBe(false);
 	const run = tools.find((t) => t.name === "run")?.inputSchema
 		.properties as Record<string, unknown>;
 	expect(Object.keys(run)).not.toContain("refine");
 	const on = await connect(config());
+	const onTools = (await on.listTools()).tools;
+	expect(onTools.some((t) => t.name === "audit-points")).toBe(true);
 	expect(
-		(await on.listTools()).tools.some((t) => t.name === "audit-points"),
-	).toBe(true);
+		onTools
+			.filter((t) => ["mapflow-models", "run-mapflow-model"].includes(t.name))
+			.map((t) => t.name)
+			.sort(),
+	).toEqual(["mapflow-models", "run-mapflow-model"]);
 });

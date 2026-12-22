@@ -132,6 +132,12 @@ export function createServer(
 		}
 		return value;
 	};
+	const OPEN_WORLD_TOOLS = new Set([
+		"get-geoboundary",
+		"search-imagery-catalog",
+		"get-image-metadata",
+	]);
+	const compactOutputSchema = z.looseObject({});
 	function register<S extends z.ZodRawShape>(
 		name: string,
 		description: string,
@@ -155,12 +161,14 @@ export function createServer(
 					.replace(/^./, (letter) => letter.toUpperCase()),
 				description,
 				inputSchema: schema,
-				outputSchema: output,
+				// Keep full runtime output validation via output.parse(raw), while exposing a lean object outputSchema
+				// in tools/list so Turn-1 context isn't bloated by ~50 KB of repeated nested GeoJSON output schemas.
+				outputSchema: compactOutputSchema,
 				annotations: {
 					readOnlyHint: behavior === "read",
 					destructiveHint: ["charge", "update", "delete"].includes(behavior),
 					idempotentHint: ["read", "update", "delete"].includes(behavior),
-					openWorldHint: name !== "buffer-aoi",
+					openWorldHint: OPEN_WORLD_TOOLS.has(name),
 				},
 				...(card ? { _meta: card._meta } : {}),
 			},
@@ -210,12 +218,30 @@ export function createServer(
 		z.object({ models: z.array(mapflowModelSchema) }),
 		async (_, e) => ({ models: await client(e).getModels() }),
 	);
+	const redactSource = (p: Record<string, unknown>) => {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(p)) {
+			if (
+				(k === "previewUrl" || k === "webPreviewUrl") &&
+				typeof v === "string" &&
+				/(access_token=|token=|key=|tileproxy-)/i.test(v)
+			) {
+				continue;
+			}
+			out[k] = v;
+		}
+		return out;
+	};
 	register(
 		"list-imagery-sources",
-		"List available imagery providers, zoom levels and prices.",
+		"List available basemap imagery providers, zoom levels, and cr/km² prices (use provider name in calculate-cost, start-processing, quote-image, add-image).",
 		empty,
 		z.object({ imagerySources: z.array(mapflowDataProviderSchema) }),
-		async (_, e) => ({ imagerySources: await client(e).getImagerySources() }),
+		async (_, e) => ({
+			imagerySources: (await client(e).getImagerySources()).map((s) =>
+				redactSource(s as Record<string, unknown>),
+			),
+		}),
 	);
 	register(
 		"get-limits",
@@ -271,7 +297,7 @@ export function createServer(
 	);
 	register(
 		"list-mosaics",
-		"Find uploaded My Imagery mosaics. Returns summaries without full footprints.",
+		"Find uploaded My Imagery mosaics (also opens an interactive visual gallery card in chat UIs). Returns summaries without full footprints; call get-mosaic for footprint, geometryId, and nativeGsdM.",
 		input.listMosaicsSchema,
 		api.pageOutputSchema(api.mosaicSummarySchema),
 		(a, e) => client(e).listMosaics(a),
@@ -491,7 +517,7 @@ export function createServer(
 	);
 	register(
 		"get-geoboundary",
-		"Search OpenStreetMap for a place. Ambiguous point matches return compact place choices and suggested queries; region boundaries are not silently substituted for cities. Points and lines require an explicit positive bufferMeters. Returns a cached geometryId and summary; geometryMode=simplified requests an overview; full (or legacy includeGeometry=true) requires explicit maxOutputBytes and may be withheld with a warning. IDs expire after inactivity or server restart. Polygon geometry is not silently simplified.",
+		"Search OpenStreetMap for a place. Ambiguous point matches return compact place choices and suggested queries; region boundaries are not silently substituted for cities. Points and lines require an explicit positive bufferMeters. Returns a cached geometryId and summary; geometryMode=simplified requests an overview; geometryMode=full requires explicit maxOutputBytes and may be withheld with a warning. IDs expire after inactivity or server restart. Polygon geometry is not silently simplified.",
 		geometryTools.geoboundaryToolSchema,
 		geometryTools.cachedGeometrySchema.extend({
 			displayName: z.string(),
@@ -538,7 +564,7 @@ export function createServer(
 	);
 	register(
 		"buffer-aoi",
-		"Buffer geometry or geometryId by distanceMeters. Returns a new cached geometryId and summary without changing the original. geometryMode=simplified requests an overview; full (or legacy includeGeometry=true) requires explicit maxOutputBytes and may be withheld with a warning. Recalculate cost for the new ID.",
+		"Buffer geometry or geometryId by distanceMeters. Returns a new cached geometryId and summary without changing the original. geometryMode=simplified requests an overview; geometryMode=full requires explicit maxOutputBytes and may be withheld with a warning. Recalculate cost for the new ID.",
 		geometryTools.bufferAoiToolSchema,
 		geometryTools.cachedGeometrySchema.extend({
 			appliedBufferMeters: z.number(),
@@ -602,6 +628,12 @@ export function createServer(
 		!!options.interactive,
 	);
 	if (options.interactive)
-		addInteractive(server, options.interactive, credentials, status);
+		addInteractive(
+			server,
+			options.interactive,
+			credentials,
+			status,
+			(id, extra) => geometryCache.get(owner(extra), id),
+		);
 	return server;
 }

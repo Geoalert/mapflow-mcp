@@ -115,7 +115,24 @@ export function createReadClient(http: ApiTransport) {
 				`/rest/rasters/mosaic/${mosaicId}`,
 				api.mosaicSchema,
 			);
-			return { ...mosaic, ...parseFootprint(footprint) };
+			let nativeGsdM: number | [number, number] | null = null;
+			try {
+				const imgs = await http.requestJson(
+					`/rest/rasters/mosaic/${mosaicId}/image`,
+					z.array(z.object({ gsd: z.number().positive().nullish() }).loose()),
+				);
+				const gsds = imgs
+					.map((i) => i.gsd)
+					.filter((g): g is number => typeof g === "number" && g > 0);
+				if (gsds.length) {
+					const lo = Number(Math.min(...gsds).toFixed(4));
+					const hi = Number(Math.max(...gsds).toFixed(4));
+					nativeGsdM = lo === hi ? lo : [lo, hi];
+				}
+			} catch {
+				// Non-fatal fallback
+			}
+			return { ...mosaic, ...parseFootprint(footprint), nativeGsdM };
 		},
 		async listProcessings(args: z.input<typeof input.listProcessingsSchema>) {
 			const { projectId, query, ...filters } =
@@ -183,13 +200,18 @@ export function createReadClient(http: ApiTransport) {
 			};
 		},
 		async getImageMetadata(args: z.input<typeof input.imageMetadataSchema>) {
-			const { imageId, dataProvider, zoom } =
-				input.imageMetadataSchema.parse(args);
-			if (dataProvider === "arcgis_world_imagery")
+			if (
+				args &&
+				typeof args === "object" &&
+				(args as { dataProvider?: unknown }).dataProvider ===
+					"arcgis_world_imagery"
+			)
 				throw new ApiError(
 					"ArcGIS World Imagery does not support metadata lookup by image ID. Use the metadata returned by search-imagery-catalog; repeat that search with the same area and filters if needed.",
 					"UNSUPPORTED_OPERATION",
 				);
+			const { imageId, dataProvider, zoom } =
+				input.imageMetadataSchema.parse(args);
 			if (dataProvider === "maxar")
 				return http.requestJson(
 					`/rest/catalog/meta/${encodeURIComponent(imageId)}`,

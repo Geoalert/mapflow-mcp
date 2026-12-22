@@ -1,11 +1,8 @@
 import type { CalculateCostRequest, Source } from "./inputs.js";
 export function resolveSource(
-	req: Pick<CalculateCostRequest, "source" | "dataProvider">,
+	req: Pick<CalculateCostRequest, "source">,
 ): Source | undefined {
-	return (
-		req.source ??
-		(req.dataProvider ? { type: "provider", ...req.dataProvider } : undefined)
-	);
+	return req.source;
 }
 function buildSourceParams(source: Source) {
 	switch (source.type) {

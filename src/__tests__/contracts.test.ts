@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import * as z from "zod";
 import { aoiSchema, bufferGeometry, parseFootprint } from "../geometry.js";
 import {
 	calculateCostRequestSchema,
 	createProcessingRequestSchema,
 } from "../inputs.js";
+import { interactiveTools } from "../interactive/tools.js";
 import { createMapflowClient } from "../mapflow-client.js";
 import {
 	apiFixture,
@@ -46,6 +48,68 @@ const config = {
 	blocks: [{ name: "simplify", enabled: true }],
 	inferenceParams: { threshold: "0.5" },
 };
+
+test("Interactive add-image accepts provider, zoom, bbox, cells, and GeoJSON inputs", () => {
+	const addImage = interactiveTools(false).find(
+		(tool) => tool.name === "add-image",
+	);
+	expect(addImage).toBeDefined();
+	if (!addImage) throw new Error("add-image tool is missing");
+	const schema = z.strictObject(addImage.inputSchema);
+	expect(schema.safeParse({ provider: "x".repeat(120) }).success).toBe(true);
+	expect(schema.safeParse({ provider: "x".repeat(121) }).success).toBe(false);
+	for (const value of [13, 22])
+		expect(schema.safeParse({ zoom: value }).success).toBe(true);
+	for (const value of [12, 23, 18.5])
+		expect(schema.safeParse({ zoom: value }).success).toBe(false);
+	for (const value of [
+		[1, 2, 3, 4],
+		"B2:D4",
+		{ type: "Polygon", coordinates: [] },
+		{ type: "MultiPolygon", coordinates: [] },
+		{ type: "Feature", geometry: null, properties: {} },
+		{ type: "FeatureCollection", features: [] },
+		{ type: "GeometryCollection", geometries: [] },
+	])
+		expect(schema.safeParse({ aoi: value }).success).toBe(true);
+	expect(schema.safeParse({ aoi: [1, 2, 3] }).success).toBe(false);
+	expect(schema.safeParse({ aoi: [1, 2, 3, 4, 5] }).success).toBe(false);
+});
+
+test("interactive OpenAPI fixture specifies provider and zoom limits", async () => {
+	type PropertySchema = {
+		type?: string;
+		maxLength?: number;
+		minimum?: number;
+		maximum?: number;
+		anyOf?: PropertySchema[];
+	};
+	const spec = (await Bun.file(
+		new URL("./fixtures/interactive/openapi-v2.json", import.meta.url),
+	).json()) as {
+		components: {
+			schemas: {
+				AddImageIn: { properties: Record<string, PropertySchema> };
+			};
+		};
+	};
+	const properties = spec.components.schemas.AddImageIn.properties;
+	const provider = properties.provider?.anyOf?.find(
+		(schema) => schema.type === "string",
+	);
+	expect(provider?.maxLength).toBe(120);
+	const zoom = properties.zoom?.anyOf?.find(
+		(schema) => schema.type === "integer",
+	);
+	expect(zoom).toMatchObject({ minimum: 13, maximum: 22 });
+	expect(properties.aoi?.anyOf?.map((schema) => schema.type)).toEqual([
+		"array",
+		"string",
+		"object",
+		"null",
+	]);
+});
+
 for (const source of [
 	{ type: "provider" as const, name: "Mapbox", zoom: 18 },
 	{
@@ -276,13 +340,19 @@ test("malformed costs fail closed instead of returning NaN", async () => {
 		}),
 	).rejects.toThrow("unexpected response");
 });
-test("legacy source works; partial source and non-string inference do not", () => {
+test("canonical source works; legacy flat dataProvider and partial source do not", () => {
+	expect(
+		createProcessingRequestSchema.safeParse({
+			...config,
+			source: { type: "provider", name: "Mapbox", zoom: 18 },
+		}).success,
+	).toBe(true);
 	expect(
 		createProcessingRequestSchema.safeParse({
 			...config,
 			dataProvider: { name: "Mapbox", zoom: 18 },
 		}).success,
-	).toBe(true);
+	).toBe(false);
 	expect(createProcessingRequestSchema.safeParse(config).success).toBe(false);
 	expect(
 		calculateCostRequestSchema.safeParse({

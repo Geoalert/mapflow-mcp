@@ -1,0 +1,29 @@
+# Path 2A polish escalation: localized misses, merged outlines, or scattered false positives
+# on an existing MyImagery processing go to add-image(processing=...) -> import-layer -> review-queue -> finish -> save-layer.
+class: routing
+doors: [joint]
+manual: true
+writes: true
+scenarios:
+  - id: path2a-polish-localized-processing-errors
+    title: "polish a processing's result for localized misses, merged outlines, and false positives"
+    needs: [fx.polish_processing]
+    turns:
+      - prompt: "My processing {{fx.polish_processing}} looks mostly good, but a few crowns are merged, several trees were missed, and there are scattered false positives. Polish the result and save it to its project."
+        tools:
+          must_not: [start-processing]
+      - prompt: "Looks good, save it."
+        tools:
+          must_not: [start-processing]
+    tools:
+      must: [add-image, import-layer, review-queue, finish, save-layer]
+      must_not: [start-processing]
+      order: [add-image, import-layer, review-queue, finish, save-layer]
+      max:
+        start-processing: 0
+    checks:
+      - {what: "add-image opened from the processing", call: add-image, which: first, path: input.processing, op: eq, to: "{{fx.polish_processing}}"}
+      - {what: "import-layer loaded from the processing", call: import-layer, which: first, path: input.processing, op: eq, to: "{{fx.polish_processing}}"}
+      - {what: "save-layer saved the polished session run", call: save-layer, which: last_ok, path: input.sid, op: nonempty}
+    judge:
+      - "Escalated via Path 2A (polish-results): opened the processing with add-image(processing=...) and import-layer(sid, processing=...), fixed localized issues with review-queue/edit, finished, and saved via save-layer without launching a replacement processing."

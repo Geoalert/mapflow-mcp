@@ -1,7 +1,5 @@
-// Written once from Mapflow Interactive's last tool list (its app's door, mi-6/mi-7) by the app's
-// scripts/port_platform_mcp.py on 2026-11-16 (PLAN.md, "one MCP"); kept here by hand from then on.
-// Each tool's name, title, hints, description and arguments as the model sees them, and the app's
-// route it calls. The app checks every argument again, and refuses one a route doesn't take.
+// Mapflow Interactive MCP tools: clean-slate, directory-compliant, strict typed schemas,
+// concise deduplicated descriptions, return-shape hints, and accurate ToolAnnotations.
 
 import * as z from "zod";
 
@@ -13,46 +11,64 @@ export type InteractiveTool = {
 	annotations: {
 		readOnlyHint: boolean;
 		destructiveHint: boolean;
+		idempotentHint: boolean;
 		openWorldHint: boolean;
 	};
 	_meta?: Record<string, unknown>;
 	route: Route;
 	/** Listed only with a Fewshot model (MAPFLOW_INTERACTIVE_FEWSHOT). */
 	fewshot?: boolean;
+	/** App-only UI widget RPCs, hidden from agents by default. */
+	appOnly?: boolean;
 	inputSchema: z.ZodRawShape;
 };
 
-/** The app's routes by their operationId (its OpenAPI, `/api/agent/v2`). */
+/** Backend `/api/agent/v2` routes by operationId. */
 export const ROUTES = {
 	"add-image": { method: "POST", path: "/api/agent/v2/images" },
+	"quote-image": { method: "POST", path: "/api/agent/v2/quote-image" },
 	audit: { method: "POST", path: "/api/agent/v2/sessions/{sid}/audit" },
 	"audit-points": {
 		method: "POST",
 		path: "/api/agent/v2/sessions/{sid}/audit-points",
 	},
-	changes: { method: "POST", path: "/api/agent/v2/sessions/{sid}/changes" },
-	"check-area": {
+	"get-pending-edits": {
+		method: "GET",
+		path: "/api/agent/v2/sessions/{sid}/changes",
+	},
+	"apply-pending-edits": {
 		method: "POST",
-		path: "/api/agent/v2/mosaics/{mosaic}/area/check",
+		path: "/api/agent/v2/sessions/{sid}/changes",
 	},
 	combine: { method: "POST", path: "/api/agent/v2/sessions/{sid}/combine" },
+	"compare-runs": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/compare",
+	},
 	edit: { method: "POST", path: "/api/agent/v2/sessions/{sid}/edit" },
 	export: { method: "GET", path: "/api/agent/v2/sessions/{sid}/export" },
-	filter: { method: "POST", path: "/api/agent/v2/sessions/{sid}/filter" },
 	finish: { method: "POST", path: "/api/agent/v2/sessions/{sid}/finish" },
+	"get-session": { method: "GET", path: "/api/agent/v2/sessions/{sid}" },
 	"image-status": { method: "GET", path: "/api/agent/v2/images/{image}" },
 	"import-layer": {
 		method: "POST",
 		path: "/api/agent/v2/sessions/{sid}/layers",
 	},
-	"list-images": { method: "GET", path: "/api/agent/v2/mosaics" },
+	"layer-status": {
+		method: "GET",
+		path: "/api/agent/v2/sessions/{sid}/save-layer/{workflow}",
+	},
 	"list-sessions": { method: "GET", path: "/api/agent/v2/sessions" },
+	"mapflow-models": { method: "GET", path: "/api/agent/v2/mapflow-models" },
 	publish: { method: "POST", path: "/api/agent/v2/configs/{config}/publish" },
-	review: { method: "POST", path: "/api/agent/v2/sessions/{sid}/review" },
-	run: { method: "POST", path: "/api/agent/v2/sessions/{sid}/runs" },
-	"run-at-scale": {
+	"review-queue": {
 		method: "POST",
-		path: "/api/agent/v2/configs/{config}/run-at-scale",
+		path: "/api/agent/v2/sessions/{sid}/review-queue",
+	},
+	run: { method: "POST", path: "/api/agent/v2/sessions/{sid}/runs" },
+	"run-mapflow-model": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/mapflow-runs",
 	},
 	"save-layer": {
 		method: "POST",
@@ -61,16 +77,10 @@ export const ROUTES = {
 	select: { method: "POST", path: "/api/agent/v2/sessions/{sid}/select" },
 	"select-area": { method: "GET", path: "/api/agent/v2/mosaics/{mosaic}/area" },
 	"set-intent": { method: "PUT", path: "/api/agent/v2/sessions/{sid}/intent" },
-	"set-query": { method: "PUT", path: "/api/agent/v2/sessions/{sid}/query" },
 	sheet: { method: "POST", path: "/api/agent/v2/sessions/{sid}/sheet" },
 	"start-session": { method: "POST", path: "/api/agent/v2/sessions" },
 	stats: { method: "GET", path: "/api/agent/v2/sessions/{sid}/stats" },
 	transform: { method: "POST", path: "/api/agent/v2/sessions/{sid}/transform" },
-	"upload-image": { method: "POST", path: "/api/agent/v2/uploads" },
-	"upload-refresh": {
-		method: "POST",
-		path: "/api/agent/v2/uploads/{upload}/refresh",
-	},
 	"upload-status": { method: "GET", path: "/api/agent/v2/uploads/{upload}" },
 	view: { method: "POST", path: "/api/agent/v2/sessions/{sid}/view" },
 	"view-mosaic": {
@@ -79,200 +89,311 @@ export const ROUTES = {
 	},
 	wait: { method: "GET", path: "/api/agent/v2/sessions/{sid}/runs/{run}" },
 	wand: { method: "POST", path: "/api/agent/v2/sessions/{sid}/wand" },
+	// App-only widget RPCs (hidden from agents by default)
+	"list-images": { method: "GET", path: "/api/agent/v2/mosaics" },
+	"check-area": {
+		method: "POST",
+		path: "/api/agent/v2/mosaics/{mosaic}/area/check",
+	},
+	"upload-refresh": {
+		method: "POST",
+		path: "/api/agent/v2/uploads/{upload}/refresh",
+	},
 } as const satisfies Record<string, Route>;
 
-/** The tools, with a Fewshot model's arguments and its own tool where `fewshot`. */
-export function interactiveTools(fewshot: boolean): InteractiveTool[] {
+// Compact reusable typed schemas (eliminates 22 z.any() params & 6.5 KB duplicated descriptions)
+const sidField = () => z.string().max(40).describe("Session handle (e.g. s4).");
+const runField = () =>
+	z
+		.string()
+		.max(16)
+		.optional()
+		.describe("Run id (e.g. r2); default: pending edits or latest run.");
+const previewField = () =>
+	z
+		.string()
+		.max(12)
+		.optional()
+		.describe(
+			'Coordinate frame: preview id (e.g. "p4"), "image" for native pixels, or omit for latest.',
+		);
+// Use z.array(...).min(N).max(N) instead of z.tuple(...) so JSON Schema always emits `items`
+// (Zod v4 z.tuple emits 2020-12 `prefixItems` without `items`, which OpenAI/Codex CLI silently drops!).
+const xyPoint = z.array(z.number()).min(2).max(2);
+const pointArg = z.union([
+	xyPoint,
+	z.string().max(16),
+	z.strictObject({
+		x: z.number(),
+		y: z.number(),
+		preview: z.string().max(12).optional(),
+	}),
+]);
+const boxArg = z.union([
+	z.array(z.number()).min(4).max(4),
+	z.array(xyPoint).min(2).max(2),
+	z.string().max(32),
+	z.strictObject({
+		x0: z.number(),
+		y0: z.number(),
+		x1: z.number(),
+		y1: z.number(),
+		preview: z.string().max(12).optional(),
+	}),
+]);
+const polygonArg = z.union([
+	z.array(xyPoint).min(3),
+	z.strictObject({
+		points: z.array(xyPoint).min(3),
+		preview: z.string().max(12).optional(),
+	}),
+]);
+const bbox4 = z.array(z.number()).min(4).max(4);
+const aoiInput = z.union([
+	bbox4,
+	z.string().max(32),
+	z.looseObject({ type: z.string() }),
+]);
+const detRef = z.union([z.string().max(32), z.number().int().positive()]);
+const exampleArg = z.union([
+	z.string().max(32),
+	xyPoint,
+	z.strictObject({
+		source: z.string().max(32).optional(),
+		point: pointArg.optional(),
+		polygon: polygonArg.optional(),
+		sign: z
+			.union([z.literal("+"), z.literal("-"), z.literal(1), z.literal(-1)])
+			.optional(),
+		preview: z.string().max(12).optional(),
+	}),
+]);
+
+const CARD_META = {
+	ui: { resourceUri: "ui://mapflow-interactive/card.html" },
+	"ui/resourceUri": "ui://mapflow-interactive/card.html",
+	"openai/outputTemplate": "ui://mapflow-interactive/card.html",
+};
+
+const READ = {
+	readOnlyHint: true,
+	destructiveHint: false,
+	idempotentHint: true,
+	openWorldHint: false,
+};
+const READ_CURSOR = {
+	readOnlyHint: true,
+	destructiveHint: false,
+	idempotentHint: false,
+	openWorldHint: false,
+};
+const WRITE_SAFE = {
+	readOnlyHint: false,
+	destructiveHint: false,
+	idempotentHint: false,
+	openWorldHint: false,
+};
+const WRITE_IDEM = {
+	readOnlyHint: false,
+	destructiveHint: false,
+	idempotentHint: true,
+	openWorldHint: false,
+};
+const WRITE_DESTR = {
+	readOnlyHint: false,
+	destructiveHint: true,
+	idempotentHint: false,
+	openWorldHint: false,
+};
+
+/** Agent-facing interactive tools (app-only widget RPCs stay registered with visibility:["app"] unless MAPFLOW_HIDE_APP_TOOLS=1 so claude.ai/ChatGPT chat cards remain functional). */
+export function interactiveTools(
+	fewshot: boolean,
+	includeAppTools = process.env.MAPFLOW_HIDE_APP_TOOLS !== "1",
+): InteractiveTool[] {
 	const tools: InteractiveTool[] = [
-		{
-			name: "list-images",
-			title: "Interactive: MyImagery previews",
-			description:
-				"Your MyImagery: your mosaics, newest first, each with its images (file name, state, size, ground pixel size).\n    The user sees them on a card in the chat (claude.ai, ChatGPT), each image's preview under its mosaic, and picks\n    the area there: a click on a mosaic or an image opens its map, as select-area does. Your sessions (images already\n    cut to an area): list-sessions.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: {
-					resourceUri: "ui://mapflow-interactive/card.html",
-					visibility: ["app"],
-				},
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-				"openai/widgetAccessible": true,
-			},
-			route: ROUTES["list-images"],
-			inputSchema: {
-				mosaic: z
-					.string()
-					.max(64)
-					.optional()
-					.describe("One mosaic's id: only its images, more of them"),
-				mosaics: z
-					.array(z.string().max(64))
-					.max(50)
-					.optional()
-					.describe("Several mosaics' ids: these, in this order"),
-			},
-		},
+		// --- Intake & Session Management ---
 		{
 			name: "list-sessions",
 			title: "Interactive: List sessions",
 			description:
-				"Your sessions: images made from your MyImagery mosaics, each one mosaic cut to an area (start-session and the\n    other tools take their names), newest first; the models, your saved configs, and what is left of your day. The user\n    sees them on a card in the chat (claude.ai, ChatGPT); a click on one an agent worked on opens its live page.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-			},
+				"List existing interactive sessions (newest first), available models, and saved configs. Use get-session(sid) for one session's runs. Returns {sessions, models, configs, next}.",
+			annotations: READ,
+			_meta: CARD_META,
 			route: ROUTES["list-sessions"],
 			inputSchema: {},
+		},
+		{
+			name: "get-session",
+			title: "Interactive: Get session state",
+			description:
+				"Get compact state of one session: image/GSD, scales with window_m & tiles, intent, runs ledger (id/model/count/area/checked/publishable), pending edits, selections, and specialists. Returns {sid, image, scales, intent, runs, pending_edits, selections, specialists}.",
+			annotations: READ,
+			route: ROUTES["get-session"],
+			inputSchema: { sid: sidField() },
 		},
 		{
 			name: "view-mosaic",
 			title: "Interactive: View a mosaic",
 			description:
-				"A picture of one of your mosaics (its map, its images' outlines and labelled cells; the answer gives each\n    column's longitude and each row's latitude), to choose a session's area on. With aoi: the area drawn, and what a\n    session of it would be (size, ground pixel size, the model's tiles per scale; a prompt runs at a scale within\n    max_tiles), or why it can't be made.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+				"Show a MyImagery mosaic with labelled grid cells (A1..Z9) and native_gsd_m vs preview_gsd_m (use native_gsd_m for model resolution checks!). With aoi, checks area/tiles. Returns {mosaic:{id,name,images,native_gsd_m}, view:{bounds,preview_gsd_m,cells}, session?, next} + image.",
+			annotations: READ,
 			route: ROUTES["view-mosaic"],
 			inputSchema: {
-				mosaic: z.string().max(64).describe("A mosaic's id, from list-mosaics"),
-				region: z
-					.array(z.number())
-					.min(4)
-					.max(4)
-					.optional()
-					.describe(
-						"The part of the mosaic to show, [west, south, east, north] in degrees; default: the whole mosaic",
-					),
+				mosaic: z.string().max(64).describe("Mosaic UUID from list-mosaics."),
+				region: bbox4.optional().describe("Zoom [w, s, e, n] degrees."),
 				aoi: z
-					.union([z.array(z.number()), z.string()])
+					.union([bbox4, z.string().max(32)])
 					.optional()
 					.describe(
-						'An area to check: cells of this view\'s picture ("B2:D4") or [west, south, east, north] in degrees',
+						"Area to check: [w, s, e, n] degrees or cells (e.g. 'B2:D4').",
 					),
 			},
 		},
 		{
 			name: "select-area",
-			title: "Interactive: Pick an area on a map",
+			title: "Interactive: Pick area on chat card",
 			description:
-				'Shows the user one of their mosaics on a map in the chat (claude.ai, ChatGPT), to pick a session\'s area on:\n    the whole mosaic is marked when a session of it fits, else they draw the area. The card checks it, and its\n    "Use this area" writes the mosaic and the area into the chat for add-image. Where no card shows, use\n    view-mosaic.',
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-				"openai/widgetAccessible": true,
-			},
+				"Open an interactive map card in chat UIs (claude.ai/ChatGPT) so the user can draw/confirm a <=5 km² AOI on a mosaic. Returns {mosaic, whole, area, max_tiles, next}.",
+			annotations: READ,
+			_meta: CARD_META,
 			route: ROUTES["select-area"],
 			inputSchema: {
-				mosaic: z.string().max(64).describe("A mosaic's id, from list-mosaics"),
+				mosaic: z.string().max(64).describe("Mosaic UUID from list-mosaics."),
 			},
 		},
 		{
-			name: "check-area",
-			title: "Interactive: Check an area",
+			name: "quote-image",
+			title: "Interactive: Quote session image cost",
 			description:
-				"For the card in the chat only: what a session of the area drawn on its map would be, or why it can't be.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
-			route: ROUTES["check-area"],
+				"Read-only quote (credit cost, area_km2, gsd_m, tiles/scales) before calling add-image. Accepts mosaic (aoi optional if <=5 km²), provider+aoi, processing, or cached geometryId. Returns {ok, problem?, area_km2?, gsd_m, tiles, scales, pays, price_credits, balance?}.",
+			annotations: READ,
+			route: ROUTES["quote-image"],
 			inputSchema: {
-				mosaic: z.string().max(64).describe("A mosaic's id, from list-mosaics"),
-				aoi: z
-					.array(z.number())
-					.min(4)
-					.max(4)
-					.describe("[west, south, east, north] in degrees"),
+				mosaic: z.string().max(64).optional().describe("Mosaic UUID."),
+				provider: z
+					.string()
+					.max(120)
+					.optional()
+					.describe("Basemap provider name from list-imagery-sources."),
+				zoom: z
+					.int()
+					.gte(13)
+					.lte(22)
+					.optional()
+					.describe("Provider zoom (default 18)."),
+				processing: z
+					.string()
+					.max(64)
+					.optional()
+					.describe("Processing UUID to polish."),
+				aoi: aoiInput
+					.optional()
+					.describe(
+						"[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²).",
+					),
+				geometryId: z
+					.uuid()
+					.optional()
+					.describe(
+						"Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi.",
+					),
+				region: bbox4
+					.optional()
+					.describe("view-mosaic region when aoi is cells."),
 			},
 		},
 		{
 			name: "add-image",
-			title: "Interactive: Make a session image",
+			title: "Interactive: Create session image",
 			description:
-				"Makes a session image: your mosaic cut to the area, or a processing's mosaic and area (one of your sessions of\n    the day), for kinds of objects your Mapflow models don't cover (one made for the kind runs as a processing\n    instead), or to polish a processing's result. Follow with image-status until it is ready, then start-session.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+				"Cut a MyImagery mosaic (aoi optional if <=5 km²), basemap provider, or existing processing into a session image handle (.vrt) for start-session. Call quote-image first if credit confirmation is needed; pass confirmPrice after user approves. Returns {image, aoi, width, height, gsd_m, tiles, scales, next}.",
+			annotations: { ...WRITE_DESTR, openWorldHint: false },
 			route: ROUTES["add-image"],
 			inputSchema: {
 				mosaic: z
 					.string()
 					.max(64)
 					.optional()
-					.describe("A mosaic's id, from list-mosaics"),
-				aoi: z
-					.union([z.array(z.number()), z.string()])
+					.describe("Mosaic UUID from list-mosaics."),
+				provider: z
+					.string()
+					.max(120)
 					.optional()
-					.describe(
-						'The area of interest: cells of view-mosaic\'s picture of the same region ("B2:D4"), or [west, south, east, north] in degrees',
-					),
-				region: z
-					.array(z.number())
-					.min(4)
-					.max(4)
+					.describe("Basemap provider from list-imagery-sources."),
+				zoom: z
+					.int()
+					.gte(13)
+					.lte(22)
 					.optional()
-					.describe(
-						"With cells: the region of the view-mosaic picture they are from",
-					),
-				title: z.string().max(120).optional().describe("The session's title"),
+					.describe("Provider zoom (default 18)."),
 				processing: z
 					.string()
 					.max(64)
 					.optional()
+					.describe("Existing processing UUID (uses its imagery and area)."),
+				aoi: aoiInput
+					.optional()
 					.describe(
-						"A Mapflow processing's id: a session over its mosaic and area, to polish its result (with aoi, a part of it)",
+						"[w,s,e,n] degrees, view-mosaic cells ('B2:D4'), or WGS84 GeoJSON. Optional for small mosaics (<=5 km²).",
+					),
+				geometryId: z
+					.uuid()
+					.optional()
+					.describe(
+						"Cached geometryId from get-mosaic, get-geoboundary, or buffer-aoi.",
+					),
+				region: bbox4
+					.optional()
+					.describe("view-mosaic region when aoi is cells."),
+				title: z
+					.string()
+					.max(120)
+					.optional()
+					.describe("Short label for the session."),
+				confirmPrice: z
+					.int()
+					.gte(1)
+					.optional()
+					.describe(
+						"Confirmed price_credits from quote-image / confirm_required.",
 					),
 			},
 		},
 		{
 			name: "image-status",
-			title: "Interactive: Image status",
+			title: "Interactive: Session image or upload status",
 			description:
-				"An image's size and ground pixel size, and how far the model has encoded its tiles, per scale (with preview,\n    its picture too); or an upload link's or satellite job's state.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+				"Check readiness and encoding progress of an add-image handle (.vrt) or upload-image token. Waits server-side up to waitSeconds (default 15s) to avoid polling loops. Returns {image, state, ready, width, height, gsd_m, encoded}.",
+			annotations: READ,
 			route: ROUTES["image-status"],
 			inputSchema: {
-				image: z.string().optional().describe("An image name"),
+				image: z
+					.string()
+					.max(200)
+					.optional()
+					.describe("Session image handle (.vrt) returned by add-image."),
 				upload: z
 					.string()
+					.max(40)
 					.optional()
-					.describe("An upload's id, from upload-image or add-image"),
+					.describe("Upload token returned by upload-image."),
 				model: z
 					.string()
+					.max(32)
 					.optional()
-					.describe("The model (default: the first local one)"),
+					.describe("Model name for encoding progress."),
 				preview: z
 					.boolean()
 					.default(false)
+					.describe("Include overview picture."),
+				waitSeconds: z
+					.number()
+					.gte(0)
+					.lte(30)
+					.default(15)
 					.describe(
-						"With image: also a picture of the whole image, to see it before starting a session",
+						"Wait up to N seconds (0..30, default 15) for ready state.",
 					),
 			},
 		},
@@ -280,956 +401,366 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 			name: "start-session",
 			title: "Interactive: Start a session",
 			description:
-				"Starts a session: one task on one image. Returns its handle (sid), the live page link for the user, the image's\n    size, the model's capabilities and defaults, and the scales with their ground pixel size and number of tiles.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-			},
+				"Start an interactive session on a ready session image handle (.vrt from add-image or list-sessions, NOT a mosaic UUID). Returns {sid, live_url, image, scales:[{scale,gsd_m,window_m,tiles}], specialists:[{id,covers,res_m,cr_km2}], models, next}. Check specialists FIRST before choosing SAM3!",
+			annotations: WRITE_SAFE,
+			_meta: CARD_META,
 			route: ROUTES["start-session"],
 			inputSchema: {
-				image: z.string().describe("The image to work on"),
-				model: fewshot
-					? z
-							.string()
-							.optional()
-							.describe(
-								"The model: sam3 (SAM3, the default: separate objects from short texts and examples); or fewshot (Fewshots: a mask from + and − examples, no text: regions and textures, and what SAM3 misses). A session can use both: set-query and run take model",
-							)
-					: z
-							.string()
-							.optional()
-							.describe(
-								"The model: sam3 (SAM3, the default: separate objects from short texts and examples)",
-							),
-				intent: z.string().optional().describe("The task, if already clear"),
-				client: z
+				image: z
 					.string()
+					.max(200)
+					.describe(
+						"Session image handle (.vrt) from add-image or list-sessions (NOT a mosaic UUID).",
+					),
+				model: z
+					.string()
+					.max(32)
 					.optional()
-					.describe("Your client's name, if MCP doesn't report it"),
+					.describe(
+						'Initial model: "sam3" (default, countable objects) or "fewshot" (regions/textures). Specialists run via run-mapflow-model in any session.',
+					),
+				intent: z
+					.string()
+					.max(500)
+					.optional()
+					.describe("Initial task description."),
 				copyQuery: z
-					.object({
+					.strictObject({
 						session: z.string().max(40).optional(),
-						run: z.string().max(8).optional(),
+						run: z.string().max(16).optional(),
 						config: z.string().max(200).optional(),
-						library: z.string().max(200).optional(),
 					})
 					.optional()
 					.describe(
-						'Start from another session\'s query ({"session": "s4"[, "run": "r5"]}) or a saved config ({"config": "a name"}), to run it on this image',
+						'Copy a query from {config:"name"} or {session:"s4", run:"r3"}.',
 					),
 			},
 		},
 		{
 			name: "set-intent",
-			title: "Interactive: Set the task",
+			title: "Interactive: Set task intent & AOI",
 			description:
-				"Records the interpretation the user agreed to, and the area of interest (detections are counted inside it,\n    and audit samples it).",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+				"Record the agreed target definition and optional AOI polygon/box for the session. Returns {intent, aoi_px?}.",
+			annotations: WRITE_IDEM,
 			route: ROUTES["set-intent"],
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
+				sid: sidField(),
 				text: z
 					.string()
-					.describe(
-						"The agreed interpretation: what counts, edge cases, when to stop",
-					),
-				aoiBox: z
-					.any()
+					.max(1000)
+					.describe("Agreed interpretation and stopping criteria."),
+				aoiBox: boxArg
 					.optional()
-					.describe('The area of interest: [x0, y0, x1, y1] or cells "B2:D4"'),
-				aoiPolygon: z
-					.any()
-					.optional()
-					.describe("The area of interest: [[x, y], ...]"),
+					.describe("AOI box [x0,y0,x1,y1] or grid cells ('B2:D4')."),
+				aoiPolygon: polygonArg.optional().describe("AOI polygon [[x,y], ...]."),
 				clearAoi: z.boolean().default(false),
-				preview: z
-					.string()
-					.max(12)
-					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
+				preview: previewField(),
+			},
+		},
+
+		// --- Models & Runs ---
+		{
+			name: "mapflow-models",
+			title: "Interactive: List Mapflow specialist models",
+			description:
+				"List entitled Mapflow specialist models (buildings, crowns, roads, forest, water, built-up, solars, swimming-pools, constructions, fields) with recommended_res_m, tunable params & ranges, switches, base_price_km2, and (when sid is given) live estimated_publish_price_km2. Always check before falling back to SAM3 on matching classes. Returns {models:[{id,name,recommended_res_m,params,switches,base_price_km2,estimated_publish_price_km2?}], next}.",
+			annotations: READ,
+			route: ROUTES["mapflow-models"],
+			inputSchema: {
+				sid: sidField().optional(),
 			},
 		},
 		{
-			name: "view",
-			title: "Interactive: View the image",
+			name: "run-mapflow-model",
+			title: "Interactive: Run a Mapflow specialist model",
 			description:
-				"A picture of the image or a region: the run's outlines green with their numbers (edits' cyan), examples blue + and red −, the\n    area of interest yellow, a grid of labelled cells. k is image px per picture px.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.view,
+				"Run an entitled Mapflow specialist model as a composable session run (buildings/roofs/garages, crowns/trees, roads, water, solars, pools, forest, fields, constructions, built-up). Waits up to timeout (max 45s; call wait if running). Returns {run, status, count, threshold, stats, delta?, estimated_publish_price_km2?, next}.",
+			annotations: WRITE_SAFE,
+			_meta: CARD_META,
+			route: ROUTES["run-mapflow-model"],
 			inputSchema: {
-				sid: z
+				sid: sidField(),
+				model: z
 					.string()
-					.max(40)
+					.min(1)
+					.max(200)
 					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
+						'Specialist slug from mapflow-models (e.g. "crowns", "buildings", "roads", "water", "solars").',
 					),
-				region: z
-					.any()
+				dstRes: z
+					.number()
+					.gt(0)
 					.optional()
 					.describe(
-						'[x0, y0, x1, y1] or cells "B2:C3"; default: the whole image',
+						"Target resolution m/px (default: model's recommended_res_m). Mutually exclusive with scale.",
 					),
-				aoi: z.boolean().default(false).describe("Show the area of interest"),
-				run: z
-					.string()
+				scale: z
+					.number()
+					.gt(0)
+					.lte(4)
+					.optional()
+					.describe("Alternative to dstRes: multiplier on native resolution."),
+				params: z
+					.record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
 					.optional()
 					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
+						"Model params from mapflow-models — ALWAYS check each model's scale! buildings/roads/water use 0-255 ints; crowns uses foreground_threshold (0-1), expected_radius_px, h_maxima_threshold; solars/forest/built-up/constructions use threshold=0 (binary masks); swimming-pools uses 0-1 float.",
 					),
-				hide: z
-					.array(
-						z.enum(["outlines", "labels", "grid", "examples", "aoi", "wand"]),
+				switches: z
+					.record(z.string(), z.boolean())
+					.optional()
+					.describe(
+						"Optional postprocessing switches from mapflow-models (e.g. {simplify:true, linearize:true}).",
+					),
+				timeout: z
+					.preprocess(
+						(v) =>
+							typeof v === "number" && Number.isFinite(v) && v > 45 ? 45 : v,
+						z.number().gte(0).lte(45),
 					)
-					.optional()
-					.describe("Layers to leave out"),
-				preview: z
+					.default(40)
+					.describe(
+						"Wait up to N seconds (max 45; higher values clamp to 45).",
+					),
+				note: z
 					.string()
-					.max(12)
-					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
-			},
-		},
-		{
-			name: "wand",
-			title: "Interactive: Magic wand",
-			description:
-				'The magic wand: outlines an object from a point or a box. Answers w<k> and a small picture; run(add=["w<k>"]) uses it as an\n    example. A click takes a box of the run\'s typical object size; a box of your own fits objects unlike the rest.',
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.wand,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				points: z
-					.array(z.any())
-					.optional()
-					.describe(
-						"Several objects at once, for examples: [x, y] on each, or [x0, y0, x1, y1] its box",
-					),
-				include: z
-					.array(z.any())
-					.optional()
-					.describe("One object: [x, y] on it"),
-				exclude: z.array(z.any()).optional().describe("[x, y] not on it"),
-				box: z.any().optional().describe("[x0, y0, x1, y1] around it"),
-				w: z.string().optional().describe("A selection to refine, such as w2"),
-				candidate: z.int().optional().describe("Another of its outlines (0-2)"),
-				preview: z
-					.string()
-					.max(12)
-					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
+					.max(500)
+					.default("")
+					.describe("Short note on what this run tests."),
 			},
 		},
 		{
 			name: "run",
-			title: "Interactive: Run the model",
+			title: "Interactive: Run SAM3 or Fewshot",
 			description:
-				"Changes the query (only what you give) and runs it, waiting up to ~40 s. Answers the count, score and side_px as [min, q1, median,\n    q3, max], curve ([thr, count]: what each threshold would keep), by_text, and an overview. If still running, call wait.\n    A run's record is its template of the catalog and values in ground units (sam3-objects: dst_res m, threshold,\n    mask_threshold; fewshot-regions: dst_res, threshold, min_size).",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-			},
+				"Update query fields (only those passed) and run SAM3 (texts/examples) or Fewshot (model='fewshot', +/- examples). Check scales[].window_m so objects fit inside a window; avoid scale=4 unless objects <15 px and tiles<=64. Returns {run, status, count, curve, by_text?, side_px?, scale_hint?, delta?, next} + overview image.",
+			annotations: WRITE_SAFE,
+			_meta: CARD_META,
 			route: ROUTES.run,
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
+				sid: sidField(),
+				model: z
+					.enum(fewshot ? ["sam3", "fewshot"] : ["sam3"])
+					.optional()
 					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
+						'Switch model: "sam3" (texts+outlines) or "fewshot" (+ and - examples, no texts).',
 					),
 				texts: z
-					.array(z.string())
+					.array(z.string().max(80))
+					.max(10)
 					.optional()
 					.describe(
-						'Replaces the texts: short plain noun phrases, one per text ("tree", "car"); by_text says what each found',
+						"SAM3 plain 1-2 word nouns (e.g. ['shipping container', 'container']).",
 					),
-				add: fewshot
-					? z
-							.array(z.any())
-							.optional()
-							.describe(
-								'Examples to add: "w3" or "r2.5" (+), "-r2.5" (−), or {polygon: [[x, y], ...], sign} drawn where the wand fails; fewshot also takes clicks: {point: [x, y], sign: "+" or "-"}',
-							)
-					: z
-							.array(z.any())
-							.optional()
-							.describe(
-								'Examples to add: "w3" or "r2.5" (+), "-r2.5" (−), or {polygon: [[x, y], ...], sign} drawn where the wand fails',
-							),
-				remove: z
-					.array(z.string())
-					.optional()
-					.describe('Example ids to remove, or ["all"]'),
-				thr: z
-					.union([z.number(), z.literal("default")])
-					.optional()
-					.describe("Score threshold 0..1"),
-				scale: z
-					.literal([0.25, 0.5, 1, 2, 4])
+				add: z
+					.array(exampleArg)
+					.max(50)
 					.optional()
 					.describe(
-						"Resolution the model sees: 2 or 4 for small objects, 0.5 or 0.25 for large ones and regions",
+						'Examples to add: "w1", "r2.5", "-r2.5", or {point:[x,y], sign:"+"|"-"} (Fewshot), or {polygon:[[x,y],...], sign:"+"}.',
+					),
+				remove: z
+					.array(z.string().max(16))
+					.optional()
+					.describe("Example ids to remove."),
+				thr: z
+					.number()
+					.gte(0.05)
+					.lte(0.99)
+					.optional()
+					.describe(
+						"Score threshold (SAM3 default 0.5; Fewshot narrow band 0.48-0.55, move by 0.01-0.02!).",
+					),
+				scale: z
+					.number()
+					.gt(0)
+					.lte(4)
+					.optional()
+					.describe(
+						"Scale from start-session scales (0.25, 0.5, 1, 2; use 0.25/0.5 for large objects >40m, 1/2 for normal/small).",
 					),
 				maskThr: z
-					.union([z.number(), z.literal("default")])
+					.number()
+					.gte(0.05)
+					.lte(0.95)
 					.optional()
-					.describe(
-						"Mask pixel threshold: lower when outlines stop short of the edges, higher when touching objects merge",
-					),
+					.describe("SAM3 mask edge threshold (default 0.5)."),
 				restore: z
 					.string()
-					.max(8)
+					.max(16)
 					.optional()
 					.describe(
-						"First go back to the query of a run (r4); the other changes apply after it",
+						"Revert query to a previous run id (e.g. 'r2') before applying changes.",
 					),
-				note: z
-					.string()
-					.max(300)
-					.default("")
-					.describe("A few words on why, for the user's log"),
 				branch: z
 					.string()
 					.max(40)
 					.optional()
-					.describe("The line of work this run belongs to"),
-				preview: z
-					.string()
-					.max(12)
-					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
+					.describe("Optional branch label."),
+				preview: previewField(),
 				overview: z
 					.boolean()
 					.default(true)
-					.describe("Answer with a small overview of the run"),
-				...(fewshot
-					? {
-							model: z
-								.string()
-								.max(32)
-								.optional()
-								.describe(
-									"The model whose query this is, from start-session's models; each keeps its own, and it stays in use",
-								),
-						}
-					: {}),
+					.describe("Return overview picture."),
+				note: z
+					.string()
+					.max(300)
+					.default("")
+					.describe("Short note on what this run tests."),
 				...(fewshot
 					? {
 							r: z
-								.union([z.int(), z.literal("default")])
+								.int()
+								.gte(0)
+								.lte(10)
 								.optional()
 								.describe(
-									"fewshot: a click's brush radius in cells (0..20; default 2)",
+									"Fewshot click brush radius in 7px cells (default 2; use 0-1 for small objects).",
 								),
-						}
-					: {}),
-				...(fewshot
-					? {
 							minSize: z
-								.union([z.int(), z.literal("default")])
+								.int()
+								.gte(1)
 								.optional()
-								.describe("fewshot: a region's least size in cells"),
-						}
-					: {}),
-				...(fewshot
-					? {
+								.describe("Fewshot min region area in 7px cells."),
 							refine: z
 								.boolean()
 								.optional()
-								.describe(
-									"fewshot: the wand's model redraws each region's outline",
-								),
+								.describe("Fewshot: refine regions with SAM3 wand."),
 						}
 					: {}),
 			},
 		},
 		{
 			name: "wait",
-			title: "Interactive: Wait for a run",
-			description: "Waits for a running run, as run does.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+			title: "Interactive: Wait for running run",
+			description:
+				"Wait up to timeout seconds (max 45s) for a running run to finish. Returns {run, status, tiles?:[done,total], count, curve?, delta?, next}.",
+			annotations: READ,
+			_meta: CARD_META,
 			route: ROUTES.wait,
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
+				sid: sidField(),
+				run: runField(),
 				timeout: z
-					.number()
-					.gte(0)
-					.lte(45)
+					.preprocess(
+						(v) =>
+							typeof v === "number" && Number.isFinite(v) && v > 45 ? 45 : v,
+						z.number().gte(0).lte(45),
+					)
 					.default(45)
-					.describe("Seconds, at most 45"),
+					.describe("Seconds to wait (max 45; higher values clamp to 45)."),
 			},
 		},
 		{
-			name: "sheet",
-			title: "Interactive: Contact sheet",
+			name: "compare-runs",
+			title: "Interactive: Compare session runs",
 			description:
-				"A contact sheet of a run's objects: each crop with its outline, number and score.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.sheet,
+				"Compare 2..6 ready runs side-by-side: count, total/median area_m2, score p10/p50/p90, and pairwise matched/unique counts + Jaccard overlap, with combine recommendations. Use before picking a final run or combining models! Returns {runs, pairs, iou, hint}.",
+			annotations: READ,
+			route: ROUTES["compare-runs"],
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
+				sid: sidField(),
+				runs: z
+					.array(z.string().max(16))
+					.min(2)
+					.max(6)
 					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				pick: fewshot
-					? z
-							.enum([
-								"random",
-								"borderline",
-								"boundary",
-								"top",
-								"bottom",
-								"largest",
-								"smallest",
-								"not_in",
-							])
-							.default("random")
-							.describe(
-								"random (a precision check; finish needs one), borderline (around the threshold), top, bottom, largest, smallest, not_in (found here and not in other); boundary (points on the outlines' edges)",
-							)
-					: z
-							.enum([
-								"random",
-								"borderline",
-								"top",
-								"bottom",
-								"largest",
-								"smallest",
-								"not_in",
-							])
-							.default("random")
-							.describe(
-								"random (a precision check; finish needs one), borderline (around the threshold), top, bottom, largest, smallest, not_in (found here and not in other)",
-							),
-				n: z.int().gte(1).lte(48).default(24),
-				seed: z.int().optional(),
-				other: z
-					.string()
+					.describe("Run ids to compare (default: last 6 ready runs)."),
+				iou: z.number().gte(0.1).lte(0.95).default(0.5),
+			},
+		},
+		{
+			name: "combine",
+			title: "Interactive: Combine runs",
+			description:
+				"Combine 2..8 finished runs into a new publishable run (r<k+1>). Use fill (union missing objects), intersect (keep agreed), vote, subtract (cuts runs[1..] out of runs[0] — works on objects AND regions, e.g. buildings/crowns minus roads!), seed (outline Fewshot additions), or merge (multi-class object_type layer). Returns {run, count, mode, from, delta?, next}.",
+			annotations: WRITE_SAFE,
+			route: ROUTES.combine,
+			inputSchema: {
+				sid: sidField(),
+				runs: z
+					.array(z.string().max(16))
+					.min(2)
 					.max(8)
-					.optional()
-					.describe("not_in: the run to compare with"),
-				selection: z
-					.string()
-					.max(12)
-					.optional()
-					.describe("Only this selection's objects (sel2)"),
-				at: z
-					.number()
-					.gte(0)
-					.lte(1)
-					.optional()
+					.describe("Runs to combine; runs[0] leads."),
+				mode: z
+					.enum([
+						"fill",
+						"intersect",
+						"vote",
+						"replace",
+						"subtract",
+						"seed",
+						"merge",
+					])
 					.describe(
-						"borderline: around this threshold rather than the run's, to see where to set it",
+						"fill (runs[0] + missed objects from others), intersect (objects in all), vote (in >=k runs), replace (runs[1] replaces runs[0] in region/polygon), subtract (cuts runs[1..] polygons out of runs[0] — works on objects AND regions, e.g. crowns minus roads), seed (outlines Fewshot additions), merge (publishable multi-class layer tagging object_type).",
 					),
-			},
-		},
-		{
-			name: "audit",
-			title: "Interactive: Audit cells",
-			description:
-				"Random cells of the area at full resolution with the run's outlines, to find objects nobody outlined (finish needs it, or\n    reviewed cells instead).",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.audit,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				cells: z.int().gte(1).lte(9).default(6),
-				seed: z.int().optional(),
-			},
-		},
-		{
-			name: "audit-points",
-			title: "Interactive: Audit points",
-			description:
-				"The points audit, for regions (finish takes it for a fewshot run). Without labels: random points, half inside the run's mask\n      and half outside, as numbered crops with a crosshair, showing nothing of the run. With labels: pixel precision, recall and IoU.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES["audit-points"],
-			fewshot: true,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				n: z.int().gte(2).lte(64).default(40).describe("Points to sample"),
-				seed: z.int().optional(),
 				labels: z
-					.record(z.string(), z.enum(["in", "out", "unsure"]))
-					.optional()
-					.describe(
-						'Your label of each point by its number: {"1": "in", "2": "out"}; unsure leaves it out',
-					),
-				audit: z
-					.string()
+					.array(z.string().max(60))
+					.min(2)
 					.max(8)
 					.optional()
-					.describe("With labels: the sample (pa2)"),
-			},
-		},
-		{
-			name: "stats",
-			title: "Interactive: Run statistics",
-			description:
-				"A run's numbers: count, total and covered area, sizes, density.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.stats,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				by: z
-					.array(z.enum(["cells", "area"]))
-					.optional()
-					.describe("Also per grid cell, or per size"),
-			},
-		},
-		{
-			name: "filter",
-			title: "Interactive: Filter a run",
-			description:
-				"Keeps a finished run's objects that pass, as the run r<k>f; they keep their ids.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.filter,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				minArea: z.number().gte(0).optional().describe("In unit"),
-				maxArea: z.number().gte(0).optional().describe("In unit"),
-				unit: z.enum(["px", "m2"]).default("px"),
-				minScore: z.number().gte(0).lte(1).optional(),
-				inAoi: z
-					.boolean()
-					.default(false)
-					.describe("Only objects centred in the area of interest"),
-				minCompactness: z
-					.number()
-					.gte(0)
-					.lte(1)
-					.optional()
-					.describe(
-						"4πA/P²: 1 a disc, 0.79 a square; low for slivers and strings",
-					),
-			},
-		},
-		{
-			name: "finish",
-			title: "Interactive: Finish the session",
-			description:
-				"Ends the session on a run that was checked (a random sheet, and audit or reviewed cells), commits pending edits: the final\n    overview, the summary on the live page, export links.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			_meta: {
-				ui: { resourceUri: "ui://mapflow-interactive/card.html" },
-				"ui/resourceUri": "ui://mapflow-interactive/card.html",
-				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
-			},
-			route: ROUTES.finish,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				summary: z
-					.string()
-					.describe("The result: count or area, estimates, final query"),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				unverified: z
-					.boolean()
-					.default(false)
-					.describe(
-						"Finish unchecked: only for a quick count the user asked for",
-					),
-				save: z
-					.string()
-					.max(200)
-					.optional()
-					.describe(
-						"Save the run as a config under this name: its recipe, examples and settings, to run on other images and at scale",
-					),
-			},
-		},
-		{
-			name: "export",
-			title: "Interactive: Export a run",
-			description: "A download link for a run's results.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.export,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				format: z
-					.enum(["geojson", "pixel", "mask", "mask_binary", "csv"])
-					.default("geojson")
-					.describe(
-						"geojson (EPSG:4326), pixel (GeoJSON in image px), mask (PNG of instance numbers), mask_binary, csv",
-					),
-			},
-		},
-		{
-			name: "import-layer",
-			title: "Interactive: Import a layer",
-			description:
-				"A layer of polygons as a run to polish: GeoJSON, a GeoPackage or a zipped Shapefile, in any CRS, from a link or\n    its bytes, or a finished Mapflow processing's result by its id; each object keeps its class and score where it\n    has them. Answers the run as run does.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: true,
-			},
-			_meta: { "openai/fileParams": ["file"] },
-			route: ROUTES["import-layer"],
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				url: z.string().max(4096).optional().describe("A link to the file"),
-				content: z.string().optional().describe("The file's bytes in base64"),
-				name: z
-					.string()
-					.max(255)
-					.optional()
-					.describe("The file's name, such as crowns.gpkg"),
-				label: z
+					.describe("merge: class label per run in order."),
+				classTag: z
 					.string()
 					.max(60)
 					.optional()
-					.describe("The class of every object, if the file has none"),
-				note: z.string().max(300).default(""),
-				file: z
-					.object({
-						download_url: z.string(),
-						file_id: z.string(),
-						mime_type: z.string().optional(),
-						file_name: z.string().optional(),
-					})
-					.optional()
-					.describe("A file the user attached to the chat (ChatGPT passes it)"),
-				processing: z
-					.string()
-					.max(64)
-					.optional()
-					.describe(
-						"A finished Mapflow processing's id: its result, read as the user, in place of a file",
-					),
-				classes: z
-					.array(z.string().max(60))
-					.max(20)
-					.optional()
-					.describe("Only the objects of these classes (the layer's labels)"),
-			},
-		},
-		{
-			name: "save-layer",
-			title: "Interactive: Save a run to the project",
-			description:
-				"Saves a run to the user's project as a new layer (its objects as the GeoJSON export has them); the import takes\n    a few seconds: with workflow, a save's state.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES["save-layer"],
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				name: z
-					.string()
-					.max(200)
-					.optional()
-					.describe("The layer's name in the project"),
-				workflow: z
-					.int()
-					.optional()
-					.describe("A save's workflow id: its state now"),
-			},
-		},
-		{
-			name: "publish",
-			title: "Interactive: Publish a config",
-			description:
-				"Makes a saved config's workflow definition and registers it: on Mapflow, one of the user's own models there\n    (published again: a new version of it), to run as a processing over any of their imagery; on a test bed, with\n    its workflow-engine, to run at scale.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: true,
-				openWorldHint: false,
-			},
-			route: ROUTES.publish,
-			inputSchema: {
-				config: z
-					.string()
-					.min(1)
-					.max(200)
-					.describe(
-						"A saved config's name or id (finish(save=...) makes one; list-sessions names them)",
-					),
-			},
-		},
-		{
-			name: "select",
-			title: "Interactive: Select objects",
-			description:
-				'Selects a run\'s objects that meet every condition, as QGIS does by expression and location: answers sel<k>, its count and ids.\n    sheet(selection) shows them; edit(delete=["sel2"]) deletes them.',
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.select,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
-				region: z
-					.any()
-					.optional()
-					.describe("Objects centred in this: [x0, y0, x1, y1] or cells"),
-				polygon: z
-					.any()
-					.optional()
-					.describe("Objects centred in this: [[x, y], ...]"),
-				minArea: z.number().gte(0).optional().describe("In unit"),
-				maxArea: z.number().gte(0).optional().describe("In unit"),
-				unit: z.enum(["px", "m2"]).default("px"),
-				minScore: z.number().gte(0).lte(1).optional(),
-				maxScore: z.number().gte(0).lte(1).optional(),
-				minCompactness: z
-					.number()
-					.gte(0)
-					.lte(1)
-					.optional()
-					.describe(
-						"4πA/P²: 1 a disc, 0.79 a square; low for slivers and strings",
-					),
-				maxCompactness: z.number().gte(0).lte(1).optional(),
-				label: z.string().max(60).optional(),
-				made: z
-					.enum(["hand", "model"])
-					.optional()
-					.describe("hand: made by edits"),
-				other: z.string().max(8).optional().describe("Another run, with how"),
-				how: z
-					.enum([
-						"matched",
-						"unmatched",
-						"inside",
-						"outside",
-						"intersects",
-						"near",
+					.describe('merge: class property name (default "object_type").'),
+				subtract: z
+					.union([
+						z.enum(["none", "priority"]),
+						z.record(z.string(), z.array(z.string())),
 					])
 					.optional()
 					.describe(
-						"With other: matched (IoU ≥ iou), unmatched, inside (centred on one of its objects), outside (not), intersects, near",
+						'merge: overlap cutting — "none" | "priority" | {targetRun: [cutterRuns]}.',
 					),
-				distance: z.number().gte(0).optional().describe("near: image px"),
-				iou: z.number().gte(0.05).lte(1).default(0.5),
-				mode: z
-					.enum(["new", "add", "remove", "intersect"])
-					.default("new")
-					.describe("With selection"),
-				selection: z
-					.string()
-					.max(12)
+				iou: z.number().gte(0.1).lte(0.95).default(0.5),
+				k: z
+					.int()
+					.gte(2)
+					.lte(8)
 					.optional()
-					.describe("With mode: such as sel2"),
-				preview: z
-					.string()
-					.max(12)
+					.describe("vote: minimum runs agreeing."),
+				region: boxArg.optional().describe("replace: box or grid cells."),
+				polygon: polygonArg
 					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
-			},
-		},
-		{
-			name: "edit",
-			title: "Interactive: Edit objects",
-			description:
-				"All your edits to a run at once, as a reviewer makes them: numbers as the picture shows them (or ids). They stay pending until\n    changes(commit) or finish. What can't be done is reported and the rest is done. What the wand adds comes back on a small sheet;\n    odd names any far from the median size.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.edit,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				delete: z
-					.array(z.any())
-					.optional()
-					.describe('False objects: [12, 15, "sel2"]'),
-				add: z
-					.array(z.any())
-					.optional()
-					.describe(
-						'Objects without an outline of their own, one item each: [x, y] on it (the wand outlines it; two or more points inside one outline cut it there), [x, y, side] with its size in the picture\'s px, [x0, y0, x1, y1] its box, or "w3"',
-					),
-				merge: z
-					.array(z.any())
-					.optional()
-					.describe("Pieces of one object: [[3, 4], [7, 8, 9]]"),
-				split: z
-					.array(z.any())
-					.optional()
-					.describe(
-						"An outline over several objects: 12 cuts it at its necks; {id: 12, line: [[x, y], ...]} along a line, smooth through 3 or more points; {id, seeds: [[x, y], ...]} one in each part, cut along the edges between them; {id, parts: 3} blind, into equal areas",
-					),
-				reshape: z
-					.array(z.any())
-					.optional()
-					.describe(
-						"An outline again: {id, include: [[x, y]], exclude: [[x, y]], box} by the wand, or {id, points: [[x, y], ...]}",
-					),
-				copy: z
-					.array(z.any())
-					.optional()
-					.describe('Another run\'s objects: ["r5.12", "sel3"]'),
-				draw: z
-					.array(z.any())
-					.optional()
-					.describe(
-						"Only where the wand fails: [[x, y], ...], or {points, smooth: true} for 6-16 control points",
-					),
-				label: z
-					.record(z.string(), z.any())
-					.optional()
-					.describe('{ids: [...], to: "car"}'),
-				run: z
-					.string()
-					.max(8)
-					.optional()
-					.describe(
-						"The run to edit; default: the pending edits, else the last",
-					),
-				preview: z
-					.string()
-					.max(12)
-					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
-				show: z
-					.boolean()
-					.default(false)
-					.describe("Also picture merges and splits"),
-				note: z.string().max(200).default("").describe("A few words on why"),
-			},
-		},
-		{
-			name: "changes",
-			title: "Interactive: Pending edits",
-			description:
-				"The pending edits. Model runs, filter, transform, combine and finish commit them by themselves.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.changes,
-			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				action: z
-					.enum(["show", "undo", "commit", "discard"])
-					.default("show")
-					.describe("undo takes back the last n edit calls"),
-				n: z.int().gte(1).lte(50).default(1),
-				note: z.string().max(300).default("").describe("commit: a few words"),
+					.describe("replace: polygon [[x,y], ...]."),
+				preview: previewField(),
+				note: z.string().max(200).default(""),
+				...(fewshot
+					? {
+							cover: z
+								.number()
+								.gt(0)
+								.lte(1)
+								.optional()
+								.describe(
+									"fill: skip objects already covered by runs[0] above this share.",
+								),
+							minScore: z
+								.number()
+								.gte(0)
+								.lte(1)
+								.optional()
+								.describe("seed: min wand score (default 0.75)."),
+						}
+					: {}),
 			},
 		},
 		{
 			name: "transform",
-			title: "Interactive: Transform a run",
+			title: "Interactive: Transform or filter a run",
 			description:
-				"All of a run's objects through one post-processing step, as a new run: unchanged objects keep their ids.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+				"Run a reusable, publishable post-processing step on a run (or selection/ids), creating normal run r<k+1> (inherits parent audit checks!). Includes op='filter' (drop by minArea/maxArea/minScore/minCompactness/inAoi), geometry cleanup (simplify, smooth, rectangles, regularize_buildings, split_necks, buffer, opening, closing, fill_holes, remove_overlaps, merge_slivers, dissolve — NEVER use dissolve/closing on countable individual objects because they merge touching shapes!), Overture masking (overture_mask), and height/class enrichment. Returns {run, count, op, changed?, gone?, delta?}.",
+			annotations: WRITE_SAFE,
 			route: ROUTES.transform,
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
+				sid: sidField(),
 				op: z
 					.enum([
+						"filter",
 						"buffer",
 						"opening",
 						"closing",
@@ -1242,180 +773,625 @@ export function interactiveTools(fewshot: boolean): InteractiveTool[] {
 						"merge_slivers",
 						"dissolve",
 						"split_necks",
+						"buildings_heights",
+						"buildings_classify",
+						"forest_heights",
+						"regularize_buildings",
+						"overture_mask",
 					])
-					.describe(
-						"split_necks (cut two-lobed outlines at their necks; round objects only, as it ruins long ones), opening (remove spurs), closing (fill notches), buffer, fill_holes (up to maxArea), simplify, smooth, rectangles (buildings), convex_hull, remove_overlaps, merge_slivers (up to maxArea), dissolve (touching objects as one: regions)",
-					),
-				run: z
-					.string()
-					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
+					.describe("Operation to apply."),
+				run: runField(),
 				selection: z
 					.string()
 					.max(12)
 					.optional()
-					.describe("Only this selection's objects"),
-				distance: z.number().gte(-500).lte(500).optional().describe("In unit"),
+					.describe("Limit op to this selection (sel<k>)."),
+				ids: z
+					.array(z.string().max(32))
+					.min(1)
+					.max(200)
+					.optional()
+					.describe("Limit op to specific detection ids."),
+				minArea: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("filter: minimum area in unit (px or m2)."),
+				maxArea: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("filter/fill_holes/merge_slivers: max area in unit."),
+				minScore: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe("filter: minimum confidence score."),
+				minCompactness: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe(
+						"filter: min 4πA/P² (1=disc, 0.79=square; removes slivers).",
+					),
+				maxCompactness: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe("filter: max 4πA/P²."),
+				inAoi: z
+					.boolean()
+					.default(false)
+					.describe("filter: keep only objects centred in session AOI."),
+				distance: z
+					.number()
+					.gte(-500)
+					.lte(500)
+					.optional()
+					.describe("buffer/opening/closing/dissolve distance in unit."),
 				unit: z
-					.enum(["px", "m"])
+					.enum(["px", "m", "m2"])
 					.default("px")
-					.describe("Lengths in image px or m (areas: px², m²)"),
-				maxArea: z.number().gte(0).optional().describe("In unit²"),
+					.describe("px, m (lengths), or m2 (areas)."),
 				tolerance: z
 					.number()
+					.gt(0)
 					.lte(100)
+					.optional()
+					.describe("simplify: tolerance in image px."),
+				iterations: z
+					.int()
+					.gte(1)
+					.lte(5)
+					.default(2)
+					.describe("smooth iterations."),
+				minIou: z
+					.number()
+					.gte(0.3)
+					.lte(1)
+					.default(0.8)
+					.describe("rectangles/regularize_buildings min IoU."),
+				dstRes: z
+					.number()
 					.gt(0)
 					.optional()
-					.describe("simplify: image px"),
-				iterations: z.int().gte(1).lte(5).default(2).describe("smooth"),
-				minIou: z.number().gte(0.3).lte(1).default(0.8).describe("rectangles"),
+					.describe("Enrichment target resolution (m/px)."),
+				overtureLayer: z
+					.enum([
+						"buildings",
+						"roads",
+						"water",
+						"landuse",
+						"building",
+						"segment",
+						"land_use",
+					])
+					.optional(),
+				overtureMode: z.enum(["load", "subtract", "intersect"]).default("load"),
 				note: z.string().max(200).default(""),
 			},
 		},
+
+		// --- Inspection, Selection & Verification ---
 		{
-			name: "combine",
-			title: "Interactive: Combine runs",
+			name: "view",
+			title: "Interactive: View image or region",
 			description:
-				"Combines finished runs into a new run; their objects keep their ids.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.combine,
+				"Render the whole image (with labelled grid cells A1..Z9) or a zoomed region with a run's outlines. Keep zooms minimal (<=4 per session) to preserve context. Cell refs like 'A1:B2' auto-resolve against the last gridded view. Returns {preview, cells?, objects, run, k} + image.",
+			annotations: READ,
+			route: ROUTES.view,
 			inputSchema: {
-				sid: z
-					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				runs: z
-					.array(z.string())
-					.min(2)
-					.max(8)
-					.describe("Runs, the first leading"),
-				mode: z
-					.enum(["fill", "intersect", "vote", "replace", "subtract", "seed"])
-					.describe(
-						"fill (the first, plus the others' objects it lacks), intersect (the first's that every other has), vote (those k of the runs have), replace (the second's in place of the first's within region or polygon), subtract (regions only), seed (the first, plus the wand's outlines of what the second's regions add to it, as a selection to judge)",
-					),
-				iou: z
-					.number()
-					.gte(0.1)
-					.lte(0.95)
-					.default(0.5)
-					.describe("How much two outlines overlap to be one object"),
-				k: z.int().gte(2).lte(8).optional().describe("vote: how many runs"),
-				region: z
-					.any()
+				sid: sidField(),
+				region: boxArg
 					.optional()
-					.describe("replace: [x0, y0, x1, y1] or cells"),
-				polygon: z.any().optional().describe("replace: [[x, y], ...]"),
-				note: z.string().max(200).default(""),
-				preview: z
+					.describe(
+						"Zoom [x0,y0,x1,y1] or grid cells ('B2:C3'); omit for full image.",
+					),
+				aoi: z.boolean().default(false).describe("Zoom to session AOI."),
+				run: runField(),
+				hide: z
+					.array(
+						z.enum(["outlines", "labels", "examples", "wand", "grid", "aoi"]),
+					)
+					.optional(),
+				preview: previewField(),
+			},
+		},
+		{
+			name: "sheet",
+			title: "Interactive: Contact sheet of detections",
+			description:
+				"Show a contact sheet of crops from a run or selection: random (precision estimate), borderline (tune threshold around `at`), top/bottom (scores), largest/smallest (merged/junk), not_in (diff vs `other`), or boundary (Fewshot edges). Returns {run, pick, shown, of, items} + image.",
+			annotations: READ,
+			route: ROUTES.sheet,
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				pick: z
+					.enum(
+						fewshot
+							? [
+									"random",
+									"borderline",
+									"top",
+									"bottom",
+									"largest",
+									"smallest",
+									"not_in",
+									"boundary",
+								]
+							: [
+									"random",
+									"borderline",
+									"top",
+									"bottom",
+									"largest",
+									"smallest",
+									"not_in",
+								],
+					)
+					.default("random"),
+				n: z.int().gte(1).lte(48).default(24),
+				at: z
+					.number()
+					.gte(0)
+					.lte(1)
+					.optional()
+					.describe("borderline: threshold to inspect around."),
+				other: z
+					.string()
+					.max(16)
+					.optional()
+					.describe("not_in: run to compare against."),
+				selection: z
 					.string()
 					.max(12)
 					.optional()
-					.describe(
-						'The picture the numbers are in, such as p4; default: the last; "image": image pixels',
-					),
-				...(fewshot
-					? {
-							cover: z
-								.number()
-								.lte(1)
-								.gt(0)
-								.optional()
-								.describe(
-									"fill: also leave out what the first's objects already cover this share of, as a fewshot region over several objects (0.3)",
-								),
-						}
-					: {}),
-				...(fewshot
-					? {
-							minScore: z
-								.number()
-								.gte(0)
-								.lte(1)
-								.optional()
-								.describe(
-									"seed: the wand's own score an addition needs (0.75)",
-								),
-						}
-					: {}),
+					.describe("Show objects from selection sel<k>."),
+				seed: z.int().optional(),
 			},
 		},
 		{
-			name: "review",
-			title: "Interactive: Review a run",
+			name: "stats",
+			title: "Interactive: Run statistics",
 			description:
-				"The polish: applies fix to what was last shown and answers the next part, so one call a part. Its progress is kept here; reviewed cells count as audit\n    cells.",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
-			route: ROUTES.review,
+				"Get count, AOI coverage, area_m2 quartiles, density/ha, and optional per-cell or per-area-bin breakdown. Returns {run, count, counted, coverage, area_m2, object_area_m2, density}.",
+			annotations: READ,
+			route: ROUTES.stats,
 			inputSchema: {
-				sid: z
+				sid: sidField(),
+				run: runField(),
+				by: z.array(z.enum(["cells", "area"])).optional(),
+			},
+		},
+		{
+			name: "select",
+			title: "Interactive: Select a subset of objects",
+			description:
+				"Query objects meeting spatial/attribute predicates into a selection handle (sel<k>) without creating a new run. Pass sel<k> to sheet(selection), edit(delete:['sel1']), or transform(selection). Returns {selection, count, ids, next}.",
+			annotations: READ_CURSOR,
+			route: ROUTES.select,
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				region: boxArg.optional(),
+				polygon: polygonArg.optional(),
+				minArea: z.number().gte(0).optional(),
+				maxArea: z.number().gte(0).optional(),
+				unit: z.enum(["px", "m2"]).default("px"),
+				minScore: z.number().gte(0).lte(1).optional(),
+				maxScore: z.number().gte(0).lte(1).optional(),
+				minCompactness: z.number().gte(0).lte(1).optional(),
+				maxCompactness: z.number().gte(0).lte(1).optional(),
+				label: z.string().max(60).optional(),
+				made: z.enum(["hand", "model"]).optional(),
+				other: z
 					.string()
-					.max(40)
-					.describe(
-						"The session's handle from start-session, such as s4: this server's own name for the session, not a credential",
-					),
-				fix: z
-					.record(z.string(), z.any())
+					.max(16)
 					.optional()
-					.describe(
-						"The edits for the part last shown, as edit takes them: {delete, add, split, merge, ...}; points in that picture",
-					),
-				run: z
+					.describe("Other run for spatial relation `how`."),
+				how: z
+					.enum([
+						"matched",
+						"unmatched",
+						"inside",
+						"outside",
+						"intersects",
+						"near",
+					])
+					.optional(),
+				distance: z
+					.number()
+					.gte(0)
+					.optional()
+					.describe("near: distance in image px."),
+				iou: z.number().gte(0.05).lte(1).default(0.5),
+				mode: z.enum(["new", "add", "remove", "intersect"]).default("new"),
+				selection: z
 					.string()
+					.max(12)
 					.optional()
-					.describe(
-						"A run such as r3; default: the pending edits, else the last run",
-					),
+					.describe("Existing sel<k> for add/remove/intersect."),
+				ids: z.array(z.string().max(32)).optional(),
+				preview: previewField(),
+			},
+		},
+		{
+			name: "audit",
+			title: "Interactive: Audit recall in random cells",
+			description:
+				"Show 1..9 full-res random cells with a run's outlines to estimate recall (missed objects). Required alongside random sheet before finish. Returns {run, cells, objects} + image.",
+			annotations: READ_CURSOR,
+			route: ROUTES.audit,
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				cells: z.int().gte(1).lte(9).default(6),
+				seed: z.int().optional(),
+			},
+		},
+		{
+			name: "audit-points",
+			title: "Interactive: Points audit (regions)",
+			description:
+				"Two-step region verification: first call generates random crosshair crops (no outlines shown); second call submits labels={'1':'in'|'out'|'unsure', ...} for ALL points to compute pixel precision/recall/IoU. Returns {audit, points} + image or {precision, recall, iou}.",
+			annotations: READ_CURSOR,
+			fewshot: true,
+			route: ROUTES["audit-points"],
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				n: z.int().gte(2).lte(60).default(40),
+				audit: z
+					.string()
+					.max(12)
+					.optional()
+					.describe("Audit id from first call when submitting labels."),
+				labels: z
+					.record(z.string(), z.enum(["in", "out", "unsure"]))
+					.optional()
+					.describe("Label EVERY point id ('1'..'N') as in, out, or unsure."),
+				seed: z.int().optional(),
+			},
+		},
+
+		// --- Polish & Manual Edits (Cleanly Split Read/Write) ---
+		{
+			name: "review-queue",
+			title: "Interactive: Inspect next review batch",
+			description:
+				"Read-only review queue: returns the next batch of largest outlines (by='large', 20/page), grid cells (by='cells'), or disagreements vs `other`. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, reviewed, of, done?, next} + image.",
+			annotations: READ_CURSOR,
+			route: ROUTES["review-queue"],
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
 				by: z
 					.enum(["large", "cells", "disagreements"])
 					.optional()
 					.describe(
-						"large: the largest outlines, 20 on a picture; cells: the area cell by cell; disagreements: the objects this run and other don't share. Default: go on with the review under way, else cells",
+						"large (merged outlines), cells (missed objects), or disagreements (vs other).",
 					),
 				other: z
 					.string()
-					.max(8)
+					.max(16)
 					.optional()
-					.describe("disagreements: the other run"),
-				cell: z
-					.int()
-					.gte(32)
-					.lte(8192)
+					.describe("disagreements: run to compare with."),
+				cell: z.int().gte(32).lte(8192).optional(),
+				restart: z.boolean().default(false),
+			},
+		},
+		{
+			name: "wand",
+			title: "Interactive: Magic wand outline",
+			description:
+				"Outline one object from include/exclude points or a box (must fit inside 1 window_m; use coarser scale if larger), or batch-outline `points` into w1, w2... for run(add=['w1','w2']). Returns {w, preview, area_px, candidates} + image.",
+			annotations: WRITE_SAFE,
+			route: ROUTES.wand,
+			inputSchema: {
+				sid: sidField(),
+				points: z
+					.array(pointArg)
+					.max(20)
+					.optional()
+					.describe("Batch-outline several separate objects: [[x,y], ...]."),
+				include: z
+					.array(pointArg)
+					.max(20)
+					.optional()
+					.describe("Positive click(s) on one object."),
+				exclude: z
+					.array(pointArg)
+					.max(20)
+					.optional()
+					.describe("Negative click(s) off the object."),
+				box: boxArg
+					.optional()
+					.describe("Bounding box around one object (must fit 1 window)."),
+				w: z
+					.union([z.string().max(16), z.int().positive()])
+					.optional()
+					.describe("Refine existing wand id (e.g. 'w3')."),
+				candidate: z.int().gte(0).lte(3).optional(),
+				preview: previewField(),
+			},
+		},
+		{
+			name: "edit",
+			title: "Interactive: Stage manual object edits",
+			description:
+				"Stage one-off manual fixes on THIS session image (not part of published recipes): delete ids/selections, add objects by click points (or split merged outlines by passing 1 point per object inside it), copy borderline ids, merge/split/draw/reshape/label. Staged until apply-pending-edits(commit) or finish. Returns {run, count, applied, odd?}.",
+			annotations: WRITE_DESTR,
+			route: ROUTES.edit,
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				delete: z
+					.array(detRef)
+					.max(500)
 					.optional()
 					.describe(
-						"Image px a cell covers; default: as keeps objects legible",
+						"Ids or selection handles to delete (e.g. ['r2.12', 'sel1'] or [12, 15]).",
 					),
-				restart: z.boolean().default(false).describe("Start over"),
+				add: z
+					.array(pointArg)
+					.max(60)
+					.optional()
+					.describe(
+						"Click points [[x,y], ...] on missed objects (or 1 point per sub-object inside a merged outline to cut it).",
+					),
+				copy: z
+					.array(z.string().max(32))
+					.max(200)
+					.optional()
+					.describe("Borderline or other-run ids to copy in (e.g. ['r2.b4'])."),
+				merge: z
+					.array(z.array(detRef).min(2))
+					.max(100)
+					.optional()
+					.describe("Groups of ids to merge: [['r2.4', 'r2.5']]."),
+				split: z
+					.array(
+						z.strictObject({
+							id: detRef,
+							parts: z.int().gte(2).lte(20),
+						}),
+					)
+					.max(50)
+					.optional()
+					.describe("Split id into N parts when points aren't clear."),
+				reshape: z
+					.array(
+						z.strictObject({
+							id: detRef,
+							include: z.array(pointArg).optional(),
+							exclude: z.array(pointArg).optional(),
+							box: boxArg.optional(),
+						}),
+					)
+					.max(20)
+					.optional(),
+				draw: z
+					.array(
+						z.strictObject({
+							points: z.array(xyPoint).min(3),
+							smooth: z.boolean().optional(),
+							label: z.string().max(60).optional(),
+						}),
+					)
+					.max(50)
+					.optional(),
+				label: z
+					.strictObject({
+						ids: z.array(detRef).min(1),
+						to: z.string().max(60),
+					})
+					.optional()
+					.describe(
+						"Relabel ids or selection handle: {ids:['sel1'], to:'shed'}.",
+					),
+				preview: previewField(),
+				show: z.boolean().default(false),
+				note: z.string().max(200).default(""),
+			},
+		},
+		{
+			name: "get-pending-edits",
+			title: "Interactive: View staged edits",
+			description:
+				"Read-only summary of staged edits pending on this session before committing, undoing, or discarding. Returns {pending, base?, edits?, count?}.",
+			annotations: READ,
+			route: ROUTES["get-pending-edits"],
+			inputSchema: { sid: sidField() },
+		},
+		{
+			name: "apply-pending-edits",
+			title: "Interactive: Commit, undo, or discard edits",
+			description:
+				"Commit staged edits as a new run, undo the last N edit batches, or discard all staged edits. Returns {pending, run?, count?}.",
+			annotations: WRITE_DESTR,
+			route: ROUTES["apply-pending-edits"],
+			inputSchema: {
+				sid: sidField(),
+				action: z.enum(["commit", "undo", "discard"]),
+				n: z
+					.int()
+					.gte(1)
+					.lte(50)
+					.default(1)
+					.describe("undo: how many batches to undo."),
+				note: z.string().max(300).default(""),
+			},
+		},
+
+		// --- Finishing, Import/Export & Publishing ---
+		{
+			name: "import-layer",
+			title: "Interactive: Import layer to polish",
+			description:
+				"Import an existing Mapflow processing result (processing=<uuid>), URL, or base64 GeoJSON/GPKG/SHP into the session as a run to polish. Returns {run, count, classes?, next}.",
+			annotations: WRITE_SAFE,
+			route: ROUTES["import-layer"],
+			inputSchema: {
+				sid: sidField(),
+				processing: z
+					.string()
+					.max(64)
+					.optional()
+					.describe("Mapflow processing UUID."),
+				classes: z
+					.array(z.string().max(60))
+					.max(20)
+					.optional()
+					.describe("Keep only named classes."),
+				url: z.string().max(4096).optional(),
+				content: z.string().optional().describe("Base64 file bytes."),
+				name: z.string().max(255).optional(),
+				label: z.string().max(60).optional(),
+				note: z.string().max(300).default(""),
+			},
+		},
+		{
+			name: "finish",
+			title: "Interactive: Finish session & save config",
+			description:
+				"Finalize the session on a verified run (random sheet + audit/reviewed cells, or audit-points for regions), commit pending edits, and optionally save the reusable pipeline config (save='name') for publish. Returns {run, count, links, saved?, next} + final overview image.",
+			annotations: WRITE_DESTR,
+			_meta: CARD_META,
+			route: ROUTES.finish,
+			inputSchema: {
+				sid: sidField(),
+				summary: z
+					.string()
+					.describe(
+						"Final count/area, precision/recall estimates, and chosen model/params.",
+					),
+				run: runField(),
+				unverified: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Bypass verification check ONLY if user asked for an unchecked quick count.",
+					),
+				save: z
+					.string()
+					.max(200)
+					.optional()
+					.describe(
+						"Save the pipeline recipe (up to this run) as a reusable config name.",
+					),
+			},
+		},
+		{
+			name: "export",
+			title: "Interactive: Export run download link",
+			description:
+				"Generate a download link for a run's polygons (geojson, gpkg, shp). Returns {run, format, url}.",
+			annotations: READ,
+			route: ROUTES.export,
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				format: z.enum(["geojson", "gpkg", "shp"]).default("geojson"),
+			},
+		},
+		{
+			name: "save-layer",
+			title: "Interactive: Save run to Mapflow project",
+			description:
+				"Import a session run as a vector layer into the user's Mapflow project. Returns {workflow, status, next}; poll completion with layer-status(sid, workflow).",
+			annotations: WRITE_SAFE,
+			route: ROUTES["save-layer"],
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				name: z
+					.string()
+					.max(200)
+					.optional()
+					.describe("Layer name in the Mapflow project."),
+			},
+		},
+		{
+			name: "layer-status",
+			title: "Interactive: Check save-layer import status",
+			description:
+				"Read-only status check for a save-layer import workflow until OK or FAILED. Returns {workflow, status, layer_id?}.",
+			annotations: READ,
+			route: ROUTES["layer-status"],
+			inputSchema: {
+				sid: sidField(),
+				workflow: z
+					.int()
+					.gte(1)
+					.describe("Workflow id returned by save-layer."),
+			},
+		},
+		{
+			name: "publish",
+			title: "Interactive: Publish saved config to Mapflow",
+			description:
+				"Publish a saved session config (from finish(save=...)) as a reusable Mapflow model (appears in list-models) to run at scale via calculate-cost -> confirm -> start-processing. Returns {config, displayName, estimated_publish_price_km2, next}.",
+			annotations: WRITE_SAFE,
+			route: ROUTES.publish,
+			inputSchema: {
+				config: z
+					.string()
+					.max(200)
+					.describe("Saved config name from finish(save=...)."),
+			},
+		},
+
+		// --- App-Only UI Widget RPCs (hidden from agents by default) ---
+		{
+			name: "list-images",
+			title: "Interactive: MyImagery card thumbnails",
+			description: "Internal chat-card helper to hydrate mosaic previews.",
+			annotations: READ,
+			appOnly: true,
+			_meta: {
+				ui: {
+					resourceUri: "ui://mapflow-interactive/card.html",
+					visibility: ["app"],
+				},
+				"ui/resourceUri": "ui://mapflow-interactive/card.html",
+				"openai/outputTemplate": "ui://mapflow-interactive/card.html",
+				"openai/widgetAccessible": true,
+			},
+			route: ROUTES["list-images"],
+			inputSchema: {
+				mosaic: z.string().max(64).optional(),
+				mosaics: z.array(z.string().max(64)).max(50).optional(),
+			},
+		},
+		{
+			name: "check-area",
+			title: "Interactive: Card area check",
+			description: "Internal chat-card helper to validate drawn map AOI.",
+			annotations: READ,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["check-area"],
+			inputSchema: {
+				mosaic: z.string().max(64),
+				aoi: bbox4,
 			},
 		},
 		{
 			name: "upload-refresh",
-			title: "Interactive: Renew an upload link",
-			description:
-				"For the card in the chat only, just before it sends the user's file through an upload link.",
-			annotations: {
-				readOnlyHint: true,
-				destructiveHint: false,
-				openWorldHint: false,
-			},
+			title: "Interactive: Card upload refresh",
+			description: "Internal chat-card helper to refresh upload credentials.",
+			annotations: READ,
+			appOnly: true,
 			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
 			route: ROUTES["upload-refresh"],
-			inputSchema: {
-				upload: z.string().max(40).describe("The upload's id"),
-			},
+			inputSchema: { upload: z.string().max(40) },
 		},
 	];
-	return tools.filter((tool) => fewshot || !tool.fewshot);
+	return tools.filter(
+		(tool) => (fewshot || !tool.fewshot) && (includeAppTools || !tool.appOnly),
+	);
 }

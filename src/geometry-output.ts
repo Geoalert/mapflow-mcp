@@ -11,33 +11,21 @@ export const geometryOutputFields = {
 	geometryMode: z
 		.enum(["summary", "simplified", "full"])
 		.optional()
-		.describe(
-			"Summary by default. Simplified is for display only. Full coordinates consume context and require an explicit maxOutputBytes budget.",
-		),
-	includeGeometry: z
-		.boolean()
-		.optional()
-		.describe(
-			"Deprecated alias for geometryMode=full. Still requires maxOutputBytes; cannot be combined with geometryMode.",
-		),
+		.describe("summary (default) | simplified | full (needs maxOutputBytes)."),
 	maxOutputBytes: z
 		.number()
 		.int()
 		.min(1024)
 		.max(MAX_OUTPUT_BYTES)
 		.optional()
-		.describe(
-			"Explicit byte budget for the entire MCP result, including text and structured copies. Full output requires this acknowledgement.",
-		),
+		.describe("Byte budget required for full geometry output."),
 	maxVertices: z
 		.number()
 		.int()
 		.min(4)
 		.max(1000)
 		.default(200)
-		.describe(
-			"Maximum vertices per simplified contour; response byte limit also applies.",
-		),
+		.describe("Max vertices for simplified contours."),
 };
 export type GeometryOutputOptions = {
 	geometryMode?: "summary" | "simplified" | "full";
