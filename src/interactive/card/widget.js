@@ -26,7 +26,7 @@
   const FAST_MS = 2000, SLOW_MS = 10000, FETCH_MS = 20000;
   const CALL_MS = 60000; // a tool the card calls through the host: an area's check reads the images' headers
   const TOUCH_MS = 15000; // a card the user worked in this recently doesn't fold yet
-  const GREEN = '#46eb64', BLUE = '#2563eb', RED = '#dc2626', YELLOW = '#ffdc00', ORANGE = '#f97316', CYAN = '#4cc9f0';
+  const GREEN = '#46eb64', BLUE = '#2563eb', RED = '#dc2626', YELLOW = '#ffdc00', ORANGE = '#f97316', CYAN = '#4cc9f0', PURPLE = '#a855f7';
   const MAX_MARKS_SHOWN = 40;
   const enc = encodeURIComponent;
   // Leaflet puts a string tooltip in as HTML: every one is escaped (the security audit, PLAN.md 28.30 item 3).
@@ -322,7 +322,8 @@
 
   const CLASS_PALETTE = ['#46eb64', '#4cc9f0', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#84cc16',
                          '#38bdf8', '#e879f9'];
-  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), imageBounds = null, imageWidth = 0;
+  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), outlineMeta = new Map(), imageBounds = null, imageWidth = 0;
+  let regionMode = false, suppressClickUntil = 0;
   const qa = {
     colorBy: 'status',
     showRemoved: true,
@@ -593,15 +594,30 @@
     updateQaButtons();
   }
 
+  function setRegionMode(on) {
+    regionMode = !!on;
+    const btn = $('#w-region-btn');
+    if (btn) {
+      btn.classList.toggle('active', regionMode);
+      btn.setAttribute('aria-pressed', regionMode ? 'true' : 'false');
+      btn.textContent = regionMode ? 'Cancel region' : '▢ Region box';
+    }
+    if (map) {
+      map.getContainer().classList.toggle('drawing', regionMode);
+      if (regionMode) map.dragging.disable();
+      else if (!map._rsTouch || fullscreen()) map.dragging.enable();
+    }
+  }
   function ensureMap(info) {
     if (map || !info || !info.width) return;
     Z = zoomMax(info.width, info.height);
     imageWidth = info.width;
     const touch = 'ontouchstart' in window;
     // zoomSnap 0: the fitted view fills the map's width exactly; the buttons still zoom in half steps.
+    // boxZoom: false so Shift-drag performs outline multi-select instead of zooming.
     map = L.map('w-map', {crs: L.CRS.Simple, minZoom: -2, maxZoom: Z + 3, zoomSnap: 0, zoomDelta: 0.5,
-                          preferCanvas: true, attributionControl: false, scrollWheelZoom: fullscreen(),
-                          dragging: !touch || fullscreen()});
+                          preferCanvas: true, attributionControl: false, boxZoom: false,
+                          scrollWheelZoom: fullscreen(), dragging: !touch || fullscreen()});
     map._rsTouch = touch;
     const bounds = imageBounds = L.latLngBounds(unproject(0, info.height), unproject(info.width, 0));
     L.tileLayer(authed(`${BASE}/agent/${enc(W.sid)}/view/{z}/{x}/{y}.jpg?v=${info.version}`), {
@@ -611,13 +627,91 @@
     fit();
     map.setMaxBounds(bounds.pad(0.5));
     map.on('resize', refit);
+    const container = map.getContainer();
     for (const type of ['pointerdown', 'wheel', 'keydown']) {
-      map.getContainer().addEventListener(type, () => { autoFit = false; }, {passive: true});
+      container.addEventListener(type, () => { autoFit = false; }, {passive: true});
     }
-    map.getContainer().addEventListener('mouseleave', hideTooltip);
+    container.addEventListener('mouseleave', hideTooltip);
     layers = {aoi: L.layerGroup().addTo(map), removed: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map),
               examples: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map)};
+
+    // Shift-drag box multi-select & Region box drag-to-draw on the Leaflet map
+    let dragKind = null, dragStart = null, dragLast = null, dragRect = null;
+    container.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const kind = regionMode ? 'region' : (e.shiftKey ? 'select' : null);
+      if (!kind) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragKind = kind;
+      if (container.setPointerCapture) {
+        try { container.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+      }
+      map.dragging.disable();
+      dragStart = dragLast = map.mouseEventToLatLng(e);
+      const color = kind === 'region' ? PURPLE : CYAN;
+      dragRect = L.rectangle(L.latLngBounds(dragStart, dragLast), {
+        color, weight: 2, dashArray: '5 4', fillColor: color, fillOpacity: 0.16, interactive: false,
+      }).addTo(map);
+    }, {capture: true});
+
+    container.addEventListener('pointermove', (e) => {
+      if (!dragStart || !dragRect) return;
+      dragLast = map.mouseEventToLatLng(e);
+      dragRect.setBounds(L.latLngBounds(dragStart, dragLast));
+    });
+
+    const finishDrag = (e) => {
+      if (!dragStart) return;
+      if (e && e.type === 'pointerup') dragLast = map.mouseEventToLatLng(e);
+      const kind = dragKind;
+      const a = map.latLngToContainerPoint(dragStart);
+      const b = map.latLngToContainerPoint(dragLast);
+      const llBounds = L.latLngBounds(dragStart, dragLast);
+      dragKind = null;
+      dragStart = null;
+      dragLast = null;
+      if (dragRect) { dragRect.remove(); dragRect = null; }
+      if (!regionMode && (!map._rsTouch || fullscreen())) map.dragging.enable();
+      if (Math.abs(a.x - b.x) < 4 || Math.abs(a.y - b.y) < 4) return;
+      suppressClickUntil = Date.now() + 250;
+      const p1 = project(llBounds.getNorthWest()), p2 = project(llBounds.getSouthEast());
+      const bx0 = Math.min(p1[0], p2[0]), bx1 = Math.max(p1[0], p2[0]);
+      const by0 = Math.min(p1[1], p2[1]), by1 = Math.max(p1[1], p2[1]);
+      if (kind === 'select') {
+        let added = 0;
+        for (const [id, meta] of outlineMeta) {
+          const [cx, cy] = meta.center;
+          if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) {
+            if (!draft.dets.includes(id)) { draft.dets.push(id); added++; }
+          }
+        }
+        if (added > 0) {
+          styleMarked();
+          renderDraft();
+          renderMarks();
+        }
+      } else if (kind === 'region') {
+        const cx0 = Math.round(Math.max(0, Math.min(info.width, bx0)) * 10) / 10;
+        const cy0 = Math.round(Math.max(0, Math.min(info.height, by0)) * 10) / 10;
+        const cx1 = Math.round(Math.max(0, Math.min(info.width, bx1)) * 10) / 10;
+        const cy1 = Math.round(Math.max(0, Math.min(info.height, by1)) * 10) / 10;
+        setRegionMode(false);
+        if (cx1 - cx0 >= 1 && cy1 - cy0 >= 1) {
+          draft.region = [cx0, cy0, cx1, cy1];
+          styleMarked();
+          renderDraft();
+          renderMarks();
+          const inp = $('#w-feedback-text');
+          if (inp) inp.focus();
+        }
+      }
+    };
+    container.addEventListener('pointerup', finishDrag);
+    container.addEventListener('pointercancel', finishDrag);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && regionMode) setRegionMode(false); });
     map.on('click', (e) => {
+      if (regionMode || Date.now() < suppressClickUntil) return;
       const [x, y] = project(e.latlng);
       if (x < 0 || y < 0 || x > info.width || y > info.height) return;
       toggleDraftPoint(Math.round(x), Math.round(y));
@@ -675,6 +769,7 @@
       layers.runs.clearLayers();
       layers.removed.clearLayers();
       outlines = new Map();
+      outlineMeta = new Map();
       qa.runData = null;
       qa.diffCounts = {added: 0, removed: 0, unchanged: 0};
       runKey = '';
@@ -695,6 +790,7 @@
     layers.runs.clearLayers();
     layers.removed.clearLayers();
     outlines = new Map();
+    outlineMeta = new Map();
     draft.dets = [];
     hideTooltip();
     for (const d of (data.removed || [])) {
@@ -709,12 +805,15 @@
     for (const d of data.detections) {
       const options = {...styleForDetection(d), bubblingMouseEvents: false};
       const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
-      layer.on('click', () => toggleDraftDet(d.id));
+      layer.on('click', () => { if (!regionMode && Date.now() >= suppressClickUntil) toggleDraftDet(d.id); });
       layer.on('mouseover', (e) => showTooltip(d, false, e));
       layer.on('mousemove', (e) => showTooltip(d, false, e));
       layer.on('mouseout', hideTooltip);
       layer.addTo(layers.runs);
       outlines.set(d.id, {layer, det: d});
+      if (Array.isArray(d.box) && d.box.length === 4) {
+        outlineMeta.set(d.id, {box: d.box, center: [(d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2]});
+      }
     }
     syncLayerVisibility();
     styleMarked();
@@ -728,9 +827,14 @@
 
   const marks = () => (W.state && W.state.marks) || [];
   const pending = () => marks().filter((m) => !m.seen);
-  const draft = {dets: [], points: []};
+  const draft = {dets: [], points: [], region: null, scope: 'local'};
   const markOf = (detId) => marks().find((m) => (m.kind === 'wrong' && m.det === detId)
     || (m.kind === 'objects' && Array.isArray(m.dets) && m.dets.includes(detId)));
+
+  function setDraftScope(scope) {
+    draft.scope = scope === 'pattern' ? 'pattern' : 'local';
+    renderDraft();
+  }
 
   function toggleDraftDet(detId) {
     const i = draft.dets.indexOf(detId);
@@ -758,6 +862,8 @@
   function clearDraft() {
     draft.dets = [];
     draft.points = [];
+    draft.region = null;
+    draft.scope = 'local';
     const inp = $('#w-feedback-text');
     if (inp) inp.value = '';
     styleMarked();
@@ -803,10 +909,28 @@
               .addTo(layers.marks);
           }
         }
+      } else if (m.kind === 'region' && Array.isArray(m.box_px) && m.box_px.length === 4) {
+        const sc = m.scope || 'local';
+        const rect = L.rectangle(boxBounds(m.box_px), {
+          color: PURPLE, weight: 2.5, dashArray: '6 4', fillColor: PURPLE, fillOpacity: 0.14,
+          bubblingMouseEvents: false,
+        });
+        rect.bindTooltip(escapeHTML(`${m.id} [${sc}]: ${m.comment || 'region'}${m.seen ? ' (the agent has it)' : ''}`));
+        rect.on('click', (e) => markPopup(e.latlng, m));
+        rect.addTo(layers.marks);
       } else if (!outlines.has(m.det) && m.box) { // legacy wrong detection of another run
         L.rectangle(boxBounds(m.box), {color: RED, weight: 2, dashArray: '5 4', fill: false, interactive: false})
           .addTo(layers.marks);
       }
+    }
+    // Unsaved draft region (dashed purple box)
+    if (draft.region) {
+      const rect = L.rectangle(boxBounds(draft.region), {
+        color: PURPLE, weight: 2.5, dashArray: '4 3', fillColor: PURPLE, fillOpacity: 0.2,
+        bubblingMouseEvents: false,
+      });
+      rect.bindTooltip(escapeHTML(`Draft region [${draft.region.map(Math.round).join(', ')}] · click Clear to remove`));
+      rect.addTo(layers.marks);
     }
     // Unsaved draft points (dashed cyan/orange ring; click to remove)
     draft.points.forEach((pt, idx) => {
@@ -825,9 +949,11 @@
 
   function markPopup(latlng, m, head = null) {
     const pts = m.points_px || (m.point_px ? [m.point_px] : []);
-    const what = m.kind === 'wrong' ? `${m.det} marked wrong (${m.id})`
-      : m.kind === 'objects' ? `${(m.dets || []).join(', ')}: ${m.comment || 'feedback'} (${m.id})`
-      : `${m.id}: ${m.comment || 'point'} at ${pts.map(px).join(', ')}`;
+    const sc = m.scope ? ` [${m.scope}]` : '';
+    const what = m.kind === 'wrong' ? `${m.det} marked wrong${sc} (${m.id})`
+      : m.kind === 'objects' ? `${(m.dets || []).join(', ')}${sc}: ${m.comment || 'feedback'} (${m.id})`
+      : m.kind === 'region' ? `Region [${(m.box_px || []).map(Math.round).join(', ')}]${sc}: ${m.comment || 'check this region'} (${m.id})`
+      : `${m.id}${sc}: ${m.comment || 'point'} at ${pts.map(px).join(', ')}`;
     popup(latlng, head, el('div', {text: what}),
       m.seen ? el('div', {class: 'w-hint', text: 'The agent has it; follow up in the chat.'})
         : el('button', {class: 'w-button', text: 'Take back', onclick: () => { map.closePopup(); removeMark(m.id); }}));
@@ -855,22 +981,30 @@
     const inp = $('#w-feedback-text');
     const note = (overrideText !== null ? String(overrideText) : (inp ? inp.value : '')).trim();
     const run = (shownRun() || {}).run;
+    const scope = draft.scope;
     const saved = [];
     if (draft.dets.length) {
-      const m = await addMark({kind: 'objects', dets: [...draft.dets], comment: note || 'check these objects', run});
+      const m = await addMark({kind: 'objects', dets: [...draft.dets], comment: note || 'check these objects', run, scope});
       if (!m) return false;
       saved.push(m);
     }
     if (draft.points.length) {
-      const body = {kind: 'point', points: draft.points.map(([x, y]) => [x, y]), run};
+      const body = {kind: 'point', points: draft.points.map(([x, y]) => [x, y]), run, scope};
       if (note) body.comment = note;
       const m = await addMark(body);
+      if (!m) return false;
+      saved.push(m);
+    }
+    if (draft.region) {
+      const m = await addMark({kind: 'region', box_px: [...draft.region], comment: note || 'check this region', run, scope});
       if (!m) return false;
       saved.push(m);
     }
     if (saved.length) {
       draft.dets = [];
       draft.points = [];
+      draft.region = null;
+      draft.scope = 'local';
       if (inp) inp.value = '';
       styleMarked();
       renderDraft();
@@ -882,8 +1016,8 @@
   function renderDraft() {
     const box = $('#w-draft');
     if (!box) return;
-    const nObj = draft.dets.length, nPts = draft.points.length;
-    box.hidden = !nObj && !nPts;
+    const nObj = draft.dets.length, nPts = draft.points.length, hasReg = !!draft.region;
+    box.hidden = !nObj && !nPts && !hasReg;
     if (box.hidden) return;
     const summaryParts = [];
     if (nObj) {
@@ -891,20 +1025,46 @@
       summaryParts.push(`${plural(nObj, 'object')} (${shown})`);
     }
     if (nPts) summaryParts.push(plural(nPts, 'point'));
+    if (hasReg) summaryParts.push(`region [${draft.region.map(Math.round).join(', ')}]`);
     $('#w-draft-summary').textContent = `Selected: ${summaryParts.join(' · ')}`;
+    const scopeEl = $('#w-draft-scope');
+    if (scopeEl) {
+      scopeEl.replaceChildren(
+        el('button', {
+          type: 'button',
+          class: `w-scope-btn${draft.scope === 'local' ? ' active' : ''}`,
+          'data-scope': 'local',
+          'aria-pressed': draft.scope === 'local' ? 'true' : 'false',
+          text: 'Fix only here',
+          onclick: () => setDraftScope('local'),
+        }),
+        el('button', {
+          type: 'button',
+          class: `w-scope-btn${draft.scope === 'pattern' ? ' active pattern' : ''}`,
+          'data-scope': 'pattern',
+          'aria-pressed': draft.scope === 'pattern' ? 'true' : 'false',
+          text: 'Pattern across image',
+          onclick: () => setDraftScope('pattern'),
+        }),
+      );
+    }
     const chipsEl = $('#w-draft-chips');
-    const chips = nObj
-      ? ['False positives', 'Make larger', 'Simplify', 'Split / merged']
-      : ['Missed object'];
+    const chips = hasReg && !nObj && !nPts
+      ? ['Check recall here', 'Delete all inside', 'Re-run zoomed here']
+      : nObj
+        ? ['False positives', 'Make larger', 'Simplify', 'Split / merged']
+        : ['Missed object'];
     chipsEl.replaceChildren(...chips.map((label) => el('button', {
       type: 'button', class: 'w-chip', text: label,
       onclick: () => submitDraft(label),
     })));
     const inp = $('#w-feedback-text');
     if (inp) {
-      inp.placeholder = nObj
-        ? 'Feedback on selected objects (e.g. "these are false positives", "make those larger", "simplify")…'
-        : 'Optional note for clicked point(s) (leave blank for missed object)…';
+      inp.placeholder = hasReg && !nObj && !nPts
+        ? 'Note for this region (e.g. "check recall here", "delete all inside")…'
+        : nObj
+          ? 'Feedback on selected objects (e.g. "these are false positives", "make those larger", "simplify")…'
+          : 'Optional note for clicked point(s) (leave blank for missed object)…';
     }
   }
 
@@ -929,14 +1089,19 @@
     const wrong = list.filter((m) => m.kind === 'wrong').map((m) => m.det);
     if (wrong.length) parts.push(`wrong detections: ${wrong.join(', ')}`);
     for (const m of list) {
+      const sc = m.scope || 'local';
       if (m.kind === 'objects') {
         const ids = (m.dets || []).join(', ');
-        parts.push(`objects [${ids}]: "${m.comment || 'check these objects'}"`);
+        parts.push(`[${sc}] objects [${ids}]: "${m.comment || 'check these objects'}"`);
+      } else if (m.kind === 'region') {
+        const box = (m.box_px || []).map((v) => Math.round(v)).join(', ');
+        parts.push(`[${sc}] region box_px [${box}]: "${m.comment || 'check this region'}"`);
       } else if (m.kind === 'point') {
         const pts = (m.points_px || (m.point_px ? [m.point_px] : [])).map(px).join(', ');
-        parts.push(`point(s) at image px ${pts}${m.comment ? `: "${m.comment}"` : ''}`);
+        parts.push(`[${sc}] point(s) at image px ${pts}${m.comment ? `: "${m.comment}"` : ''}`);
       } else if (m.kind === 'missed') {
-        parts.push(`point at image px ${px(m.point_px)}${m.comment ? `: "${m.comment}"` : ''}`);
+        const tag = sc === 'pattern' ? '[pattern] ' : '';
+        parts.push(`${tag}point at image px ${px(m.point_px)}${m.comment ? `: "${m.comment}"` : ''}`);
       }
     }
     return parts.join('; ');
@@ -954,15 +1119,18 @@
     contextKey = key;
     const handle = (W.state && W.state.handle) || 'this session';
     const text = list.length ? `On the card of session ${handle} the user gave map feedback: ${marksText(list)}. `
-      + 'Act on it before going on: during model/prompt tuning (selecting prompts, examples, or parameters), '
-      + 'decide whether to call SAM 3, Fewshot, or specialist run adjustments; during polishing (or for localized '
-      + 'fixes on specific objects), add points directly via edit(add=[[x, y]], preview="image") or apply the '
-      + 'requested change to the selected IDs (edit(delete=...), transform(op=..., ids=...), edit(merge/split/label=...)).' : '';
+      + 'Act on it before going on, following each mark\'s scope strictly: '
+      + '[local] -> fix ONLY the marked objects/points/region via edit(delete=..., add=..., merge=..., split=..., label=...) '
+      + 'or transform(op=..., ids=...) (do NOT re-run the whole image); '
+      + '[pattern] -> systemic issue across the image, adjust the model/exemplars/filter/combine globally '
+      + '(run(add=["-r3.17"]), wand + run(add=[...]), Fewshot, or threshold/post-processing); '
+      + 'region box_px [x0, y0, x1, y1] -> act within that region (select(region=..., preview="image"), '
+      + 'view(box=..., preview="image"), or zoomed re-run + combine(mode="replace", region=..., preview="image")).' : '';
     host.request('ui/update-model-context', {content: text ? [{type: 'text', text}] : []}).catch(() => {});
   }
 
   async function sendToAgent() {
-    if (draft.dets.length || draft.points.length) {
+    if (draft.dets.length || draft.points.length || draft.region) {
       const ok = await submitDraft();
       if (!ok) return;
     }
@@ -1853,6 +2021,11 @@
       const note = (m.comment || 'feedback').slice(0, 48);
       return `◎ ${head}: ${note}`;
     }
+    if (m.kind === 'region') {
+      const b = (m.box_px || []).map(Math.round).join(', ');
+      const note = (m.comment || 'region').slice(0, 44);
+      return `▢ [${b}]: ${note}`;
+    }
     const pts = m.points_px || (m.point_px ? [m.point_px] : []);
     const where = pts.length <= 2 ? pts.map(px).join(', ') : `${px(pts[0])} +${pts.length - 1}`;
     return `+ ${where}${m.comment ? `: ${m.comment.slice(0, 40)}` : ''}`;
@@ -1862,11 +2035,12 @@
     const list = marks().slice(-MAX_MARKS_SHOWN);
     $('#w-mark-list').replaceChildren(...list.map((m) => el('span', {class: `w-mark ${m.kind}`, title: m.comment || null},
       markChipText(m),
+      m.scope ? el('span', {class: `w-scope-badge ${m.scope}`, text: m.scope === 'pattern' ? 'pattern' : 'local'}) : null,
       el('span', {class: `w-mark-state${m.seen ? ' seen' : ''}`,
                   text: m.seen ? '✓ agent has it' : W.sent.has(m.id) ? 'sent' : 'new'}),
       m.seen ? null : el('button', {title: 'Take back', text: '×', onclick: () => removeMark(m.id)}))));
     const unsent = pending().filter((m) => !W.sent.has(m.id)).length;
-    const draftCount = (draft.dets.length ? 1 : 0) + (draft.points.length ? 1 : 0);
+    const draftCount = (draft.dets.length ? 1 : 0) + (draft.points.length ? 1 : 0) + (draft.region ? 1 : 0);
     const total = unsent + draftCount;
     const send = $('#w-send');
     send.disabled = !total;
@@ -2040,18 +2214,23 @@
           'Outlines', el('span', {class: 'w-kbd', text: 'Space'}))),
       el('div', {class: 'w-map-wrap'},
         el('div', {class: 'w-map', id: 'w-map'}),
+        el('div', {class: 'w-map-tools'},
+          el('button', {type: 'button', class: 'w-map-btn', id: 'w-region-btn', 'aria-pressed': 'false',
+                        title: 'Drag a rectangle on the map to attach a region note (Esc to cancel)',
+                        text: '▢ Region box', onclick: () => setRegionMode(!regionMode)})),
         el('div', {class: 'w-message', id: 'w-message', text: 'Waiting for the session…'}),
         el('div', {class: 'w-tooltip', id: 'w-tooltip', hidden: true}),
         el('div', {class: 'w-legend', id: 'w-legend', hidden: true})),
       el('div', {class: 'w-run', id: 'w-run'}),
       el('div', {class: 'w-finished', id: 'w-finished', hidden: true}),
       el('div', {class: 'w-marks'},
-        el('p', {class: 'w-hint', text: 'Click objects to multi-select or click the map to mark points, add feedback, '
-          + 'and press Send (or the agent receives queued feedback on its next step).'}),
+        el('p', {class: 'w-hint', text: 'Click or Shift-drag objects to multi-select, click the map for points, '
+          + 'or draw a Region box. Choose Fix only here vs. Pattern across image, then press Send.'}),
         el('div', {class: 'w-draft', id: 'w-draft', hidden: true},
           el('div', {class: 'w-draft-head'},
             el('span', {class: 'w-draft-summary', id: 'w-draft-summary'}),
             el('button', {type: 'button', class: 'w-button', text: 'Clear', onclick: clearDraft})),
+          el('div', {class: 'w-scope-toggle', id: 'w-draft-scope', role: 'group', 'aria-label': 'Feedback scope'}),
           el('div', {class: 'w-chips', id: 'w-draft-chips'}),
           el('form', {class: 'w-draft-form', onsubmit: (e) => { e.preventDefault(); submitDraft(); }},
             el('input', {type: 'text', class: 'w-feedback-input', id: 'w-feedback-text', maxlength: '500'}),

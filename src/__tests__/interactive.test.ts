@@ -814,3 +814,16 @@ test("derive-recipe forwards options and words its next step", async () => {
 	expect(parsed.publishable).toBe(true);
 	expect(parsed.next).toContain('finish(sid, run="r4", save="<name>")');
 });
+
+test("card page includes scoped feedback toggle, shift-drag multi-select, and region box markup", async () => {
+	const c = await connect();
+	const res = await c.readResource({ uri: CARD_URI });
+	const html = (res.contents[0] as { text?: string }).text ?? "";
+	expect(html).toContain("Fix only here");
+	expect(html).toContain("Pattern across image");
+	expect(html).toContain("w-draft-scope");
+	expect(html).toContain("w-region-btn");
+	expect(html).toContain("Region box");
+	expect(html).toContain("box_px");
+	expect(html).toContain("boxZoom: false");
+});

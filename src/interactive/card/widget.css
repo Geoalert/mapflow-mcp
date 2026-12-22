@@ -117,6 +117,16 @@ button { font: inherit; }
   font-size: 10px; opacity: 0.72; padding: 0 4px; border-radius: 3px;
   border: 1px solid currentColor; margin-left: 4px;
 }
+.w-map-tools {
+  position: absolute; top: 8px; right: 8px; z-index: 900; display: flex; gap: 6px;
+}
+.w-map-btn {
+  border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(24, 24, 27, 0.78); color: #fff;
+  border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; font-weight: 500;
+  backdrop-filter: blur(4px);
+}
+.w-map-btn:hover { border-color: #a855f7; color: #e9d5ff; }
+.w-map-btn.active { background: #a855f7; border-color: #c084fc; color: #fff; }
 
 .w-run { display: flex; flex-direction: column; gap: 4px; }
 .w-run-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
@@ -142,12 +152,30 @@ button { font: inherit; }
 .w-mark.wrong { border-color: color-mix(in srgb, var(--w-err) 50%, transparent); }
 .w-mark.missed, .w-mark.point { border-color: color-mix(in srgb, var(--w-miss) 60%, transparent); }
 .w-mark.objects { border-color: color-mix(in srgb, var(--w-accent) 55%, transparent); }
+.w-mark.region { border-color: color-mix(in srgb, #a855f7 65%, transparent); }
+.w-scope-badge {
+  font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 999px;
+  text-transform: uppercase; letter-spacing: 0.02em;
+}
+.w-scope-badge.local { background: color-mix(in srgb, var(--w-accent) 16%, transparent); color: var(--w-accent); }
+.w-scope-badge.pattern { background: color-mix(in srgb, var(--w-warn) 22%, transparent); color: var(--w-warn); }
 .w-draft {
   display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--w-radius);
   border: 1px solid color-mix(in srgb, var(--w-accent) 45%, var(--w-line)); background: var(--w-soft);
 }
 .w-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
 .w-draft-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-scope-toggle {
+  display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px;
+  border-radius: 999px; border: 1px solid var(--w-line); background: var(--w-bg);
+}
+.w-scope-btn {
+  border: 0; background: transparent; color: var(--w-muted); border-radius: 999px;
+  padding: 3px 10px; font-size: 11px; font-weight: 500; cursor: pointer;
+}
+.w-scope-btn:hover { color: var(--w-text); }
+.w-scope-btn.active { background: var(--w-accent); color: #fff; }
+.w-scope-btn.active.pattern { background: var(--w-warn); color: #fff; }
 .w-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .w-chip {
   font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
