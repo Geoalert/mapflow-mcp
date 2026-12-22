@@ -562,6 +562,117 @@
     "title": "CopyIn",
     "type": "object"
    },
+   "DeriveRecipeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "inferFilter": {
+      "default": true,
+      "title": "Inferfilter",
+      "type": "boolean"
+     },
+     "maxNegatives": {
+      "default": 8,
+      "maximum": 20.0,
+      "minimum": 0.0,
+      "title": "Maxnegatives",
+      "type": "integer"
+     },
+     "maxPositives": {
+      "default": 8,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Maxpositives",
+      "type": "integer"
+     },
+     "model": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "sam3",
+       "fewshot"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Note",
+      "type": "string"
+     },
+     "overview": {
+      "default": true,
+      "title": "Overview",
+      "type": "boolean"
+     },
+     "replayTransforms": {
+      "default": true,
+      "title": "Replaytransforms",
+      "type": "boolean"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     },
+     "scale": {
+      "anyOf": [
+       {
+        "enum": [
+         0.25,
+         0.5,
+         1,
+         2,
+         4
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scale"
+     },
+     "texts": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 80,
+         "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Texts"
+     },
+     "thr": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "const": "default",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thr"
+     }
+    },
+    "title": "DeriveRecipeIn",
+    "type": "object"
+   },
    "DetectIn": {
     "properties": {
      "bscale": {
@@ -7256,6 +7367,139 @@
      }
     },
     "summary": "Compare Runs",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/derive-recipe": {
+   "post": {
+    "description": "Synthesize a publishable Path 2B recipe run from a polished or imported run.",
+    "operationId": "derive-recipe",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/DeriveRecipeIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Derive Recipe",
     "tags": [
      "tools"
     ]

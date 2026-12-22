@@ -18,7 +18,8 @@ Verify regions with audit-points (label EVERY point 1..N) or objects with sheet(
    - Dense/unscored misses: review-queue(sid, by="miss_hotspots", other?) -> batch edit(add=[[x,y],...], delete=[...], merge=[[...]]) on top hotspot cells; stop once cells look clean.
    - Systemic errors (bad threshold, wrong scale, cross-class overlap): STOP manual editing and escalate to Path 2B (run-mapflow-model / combine / transform)!
 4. Anti-regression check & cap: before committing, inspect sheet(pick="changed", other=<before_run>) or view(diff=<before_run>, rawBeside=true) to verify no good outlines were damaged (undo if needed). Max 3-4 view zooms and 2-3 review-queue batches; watch delta.warning.
-5. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), and if requested save-layer(sid, name=...) -> layer-status(sid, workflow=...).`,
+5. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), and if requested save-layer(sid, name=...) -> layer-status(sid, workflow=...).
+6. Scale to full mosaic: if the user wants to run the polished definition at scale, call derive-recipe(sid, run=<polished>) to synthesize a publishable Path 2B run from your polished exemplars, verify it, then finish(run=<synth>, save="<name>") -> publish(config="<name>").`,
 };
 
 export const CARDS: Record<string, Record<string, unknown>> = {

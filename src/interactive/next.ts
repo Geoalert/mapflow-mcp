@@ -132,6 +132,10 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		"Inspect tagged suspects ([merge], [overlap], [sliver], [low_score]): fix clear defects in one batch with edit(delete=[...], add=[[x1,y1],[x2,y2],...], merge=[[...]]) (one point per object inside a merged outline cuts it; skip clean items), then call review-queue(sid) for the next batch or stop if clean.",
 	"review-miss-hotspots": () =>
 		"Highest-miss-density cell shown first: add missed objects or fix errors in one batch with edit(add=[[x,y],...], delete=[...], merge=[[...]]), then call review-queue(sid) for the next hotspot cell (stop once cells look clean).",
+	"derive-recipe": (v) =>
+		v.publishable
+			? `Publishable run ${str(v.run)} synthesized from ${str(v.sourceRun)} (F1=${str(v.f1)} vs polished). Verify with sheet(run="${str(v.run)}", pick="random") + audit, then finish(sid, run="${str(v.run)}", save="<name>") -> publish(config="<name>") to run at scale.`
+			: `Synthesized run ${str(v.run)} from ${str(v.sourceRun)} (F1=${str(v.f1)}); recipe has stops, inspect with get-session(sid).`,
 };
 
 const isStep = (value: unknown): value is Values & { step: string } =>

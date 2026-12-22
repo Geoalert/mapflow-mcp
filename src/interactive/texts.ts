@@ -87,7 +87,8 @@ If instead the processing has systematic low recall, wrong scale/resolution, thr
    - Partial boundary fixes: prefer edit(reshape=[{id, op:"add"|"erase", box, include/exclude}]) over whole-object replace so intact edges outside box stay 100% untouched.
    - Localized misses: for sparse scored layers (<100), sheet(pick="borderline", at=<lower>) -> edit(copy=[...]); for dense/unscored misses, review-queue(sid, by="miss_hotspots", other?) -> batch edit(add/delete/merge) on top hotspot cells.
    - Anti-regression check before committing: inspect sheet(pick="changed", other=<before_run>) or view(diff=<before_run>, rawBeside=true) (cyan=added, dashed red=removed) and undo any regression; watch delta.warning.
-4. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), then save-layer(sid, name=...) -> layer-status(sid, workflow=...).`;
+4. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), then save-layer(sid, name=...) -> layer-status(sid, workflow=...).
+5. Scaling a polished sample to a full mosaic: manual edits cannot be published directly; call derive-recipe(sid, run=<polished>) to synthesize a publishable Path 2B run from your polished exemplars, verify it, then finish(sid, run=<synth>, save="<name>") -> publish(config="<name>").`;
 
 export const PROMPTS = {
 	"find-objects": {

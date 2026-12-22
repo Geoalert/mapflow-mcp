@@ -764,3 +764,42 @@ test("G3 diff view, rawBeside, changed sheet, and local reshape op forward clean
 		],
 	});
 });
+
+test("derive-recipe forwards options and words its next step", async () => {
+	answer = (u) =>
+		u.pathname === "/api/agent/v2/sessions/s4/derive-recipe"
+			? envelope({
+					run: "r4",
+					source_run: "r2",
+					model: "sam3",
+					publishable: true,
+					agreement: { f1: 0.91 },
+					next: {
+						step: "derive-recipe",
+						run: "r4",
+						sourceRun: "r2",
+						f1: 0.91,
+						publishable: true,
+					},
+				})
+			: undefined;
+	const c = await connect();
+	const res = await c.callTool({
+		name: "derive-recipe",
+		arguments: { sid: "s4", run: "r2", model: "sam3", maxPositives: 6 },
+	});
+	const call = seen.find((s) => s.url.origin === APP) as Seen;
+	expect(call.method).toBe("POST");
+	expect(call.url.pathname).toBe("/api/agent/v2/sessions/s4/derive-recipe");
+	expect(call.body).toMatchObject({
+		run: "r2",
+		model: "sam3",
+		maxPositives: 6,
+		maxNegatives: 8,
+		inferFilter: true,
+		replayTransforms: true,
+	});
+	const parsed = JSON.parse(text(res));
+	expect(parsed.publishable).toBe(true);
+	expect(parsed.next).toContain('finish(sid, run="r4", save="<name>")');
+});

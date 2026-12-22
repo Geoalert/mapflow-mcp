@@ -45,6 +45,10 @@ export const ROUTES = {
 		method: "POST",
 		path: "/api/agent/v2/sessions/{sid}/compare",
 	},
+	"derive-recipe": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/derive-recipe",
+	},
 	edit: { method: "POST", path: "/api/agent/v2/sessions/{sid}/edit" },
 	export: { method: "GET", path: "/api/agent/v2/sessions/{sid}/export" },
 	finish: { method: "POST", path: "/api/agent/v2/sessions/{sid}/finish" },
@@ -1264,6 +1268,79 @@ export function interactiveTools(
 					.lte(50)
 					.default(1)
 					.describe("undo: how many batches to undo."),
+				note: z.string().max(300).default(""),
+			},
+		},
+		{
+			name: "derive-recipe",
+			title: "Interactive: Synthesize publishable recipe from polished run",
+			description:
+				"Bridge a polished/imported run (which carries non-publishable edit/import stops) into a fresh publishable Path 2B model run (SAM3 or Fewshot) by extracting diverse positive exemplars (prioritizing added misses + kept detections), negative exemplars (deleted false positives + background points), and optional publishable area filter / post-edit transforms. Returns {run, source_run, model, scale, count, publishable, recipe_steps, exemplars, agreement:{f1,precision,recall,jaccard}, next}.",
+			annotations: WRITE_SAFE,
+			_meta: CARD_META,
+			route: ROUTES["derive-recipe"],
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				model: z
+					.enum(["auto", "sam3", "fewshot"])
+					.default("auto")
+					.describe(
+						'Target publishable model: "auto" (prefers SAM3 for objects), "sam3", or "fewshot".',
+					),
+				texts: z
+					.array(z.string().max(80))
+					.max(10)
+					.optional()
+					.describe(
+						"Optional SAM3 text prompts (defaults to session texts or dominant detection label).",
+					),
+				scale: z
+					.union([
+						z.literal(0.25),
+						z.literal(0.5),
+						z.literal(1),
+						z.literal(2),
+						z.literal(4),
+					])
+					.optional()
+					.describe(
+						"Optional scale override (0.25, 0.5, 1, 2, 4); auto-selected from median object size if omitted.",
+					),
+				thr: z
+					.union([z.number(), z.literal("default")])
+					.optional()
+					.describe("Optional score threshold override."),
+				maxPositives: z
+					.int()
+					.gte(1)
+					.lte(20)
+					.default(8)
+					.describe("Max positive exemplars to extract (default 8)."),
+				maxNegatives: z
+					.int()
+					.gte(0)
+					.lte(20)
+					.default(8)
+					.describe(
+						"Max negative exemplars (deleted FPs + background points for Fewshot; default 8).",
+					),
+				inferFilter: z
+					.boolean()
+					.default(true)
+					.describe(
+						"Attach a conservative publishable min/max area filter when it drops unmatched size outliers.",
+					),
+				replayTransforms: z
+					.boolean()
+					.default(true)
+					.describe(
+						"Replay publishable post-edit transforms (e.g. simplify/smooth/regularize) on top of the synthesized run.",
+					),
+				overview: z
+					.boolean()
+					.default(true)
+					.describe("Return overview picture of the synthesized run."),
 				note: z.string().max(300).default(""),
 			},
 		},
