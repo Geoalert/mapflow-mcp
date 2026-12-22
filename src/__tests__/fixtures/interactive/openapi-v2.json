@@ -2040,6 +2040,7 @@
        "download_url",
        "file_id"
       ],
+      "title": "File",
       "type": "object"
      },
      "label": {
@@ -2393,8 +2394,22 @@
     "type": "object"
    },
    "MarkIn": {
-    "description": "User map feedback from the chat widget (T3): clicked point(s) in image pixels (`point` / legacy `missed`),\nor selected object(s) (`objects` / legacy `wrong`) with optional free-form `comment`.",
+    "description": "User map feedback from the chat widget (T3): clicked point(s) in image pixels (`point` / legacy `missed`),\nselected object(s) (`objects` / legacy `wrong`), or a dragged rectangle (`region`, `box_px` in image pixels),\nwith optional free-form `comment` and `scope` (`\"local\"` vs `\"pattern\"`).",
     "properties": {
+     "box_px": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Box Px"
+     },
      "comment": {
       "anyOf": [
        {
@@ -2438,7 +2453,8 @@
        "wrong",
        "missed",
        "point",
-       "objects"
+       "objects",
+       "region"
       ],
       "title": "Kind",
       "type": "string"
@@ -2471,6 +2487,15 @@
        }
       ],
       "title": "Run"
+     },
+     "scope": {
+      "default": "local",
+      "enum": [
+       "local",
+       "pattern"
+      ],
+      "title": "Scope",
+      "type": "string"
      },
      "x": {
       "anyOf": [
@@ -4948,6 +4973,13 @@
       "title": "Mode",
       "type": "string"
      },
+     "n": {
+      "default": 5,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "N",
+      "type": "integer"
+     },
      "other": {
       "anyOf": [
        {
@@ -4959,6 +4991,18 @@
        }
       ],
       "title": "Other"
+     },
+     "pick": {
+      "anyOf": [
+       {
+        "const": "diverse",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pick"
      },
      "polygon": {
       "title": "Polygon"

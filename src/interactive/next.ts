@@ -120,6 +120,12 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"run-at-scale-running": () => "Still running; check get-processing shortly.",
 	selection: (v) =>
 		`Inspect with sheet(selection="${str(v.selection)}"); edit with edit(delete=["${str(v.selection)}"]) or edit(label={"ids":["${str(v.selection)}"],"to":"..."}), or transform(selection="${str(v.selection)}", ...).`,
+	"selection-diverse": (v) => {
+		const ids = Array.isArray(v.ids) ? JSON.stringify(v.ids) : '["r1.1", ...]';
+		const run = str(v.run);
+		const sel = str(v.selection);
+		return `Pass these clean exemplars to run(add=${ids}) for SAM3 (or run(model="fewshot", add=[...ids, {"point":[x,y],"sign":"-"}, ...]) with negative background points), inspect new detections with sheet(run="r2", pick="not_in", other="${run}"), and merge via combine(runs=["${run}", "r2"], mode="fill"). Or inspect them first with sheet(selection="${sel}").`;
+	},
 	"seed-judge": (v) =>
 		`Inspect with sheet(selection="${str(v.selection)}"); delete if mostly wrong: edit(delete=["${str(v.selection)}"]).`,
 	"seed-left": (v) =>

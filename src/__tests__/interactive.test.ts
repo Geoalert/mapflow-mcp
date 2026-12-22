@@ -654,6 +654,7 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		ui: { resourceUri: CARD_URI },
 		"ui/resourceUri": CARD_URI,
 		"openai/outputTemplate": CARD_URI,
+		"openai/fileParams": ["file"],
 	});
 	expect(page.text).toContain("W.tool === 'import-layer'");
 	expect(page.text).toContain("w-qa");
@@ -888,7 +889,11 @@ test("import-layer opens drop-zone card with no source and forwards ChatGPT file
 				state: "waiting",
 				sid: "s4",
 				upload_url: `${APP}/agent/S123/layers/upload/tok123`,
-				limits: { max_file_bytes: 67108864, max_features: 50000, formats: ["geojson", "gpkg", "zip"] },
+				limits: {
+					max_file_bytes: 67108864,
+					max_features: 50000,
+					formats: ["geojson", "gpkg", "zip"],
+				},
 				next: { step: "import-layer-send" },
 			},
 			{

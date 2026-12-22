@@ -1009,7 +1009,7 @@ export function interactiveTools(
 			name: "select",
 			title: "Interactive: Select a subset of objects",
 			description:
-				"Query objects meeting spatial/attribute predicates into a selection handle (sel<k>) without creating a new run. Pass sel<k> to sheet(selection), edit(delete:['sel1']), or transform(selection). Returns {selection, count, ids, next}.",
+				"Query objects meeting spatial/attribute predicates into a selection handle (sel<k>) without creating a new run, or pick diverse clean exemplars (pick=\"diverse\", n=5) to seed SAM3/Fewshot via run(add=[...]). Pass sel<k> to sheet(selection), edit(delete:['sel1']), or transform(selection). Returns {selection, count, ids, pick?, next}.",
 			annotations: READ_CURSOR,
 			route: ROUTES.select,
 			inputSchema: {
@@ -1054,6 +1054,20 @@ export function interactiveTools(
 					.optional()
 					.describe("Existing sel<k> for add/remove/intersect."),
 				ids: z.array(z.string().max(32)).optional(),
+				pick: z
+					.enum(["diverse"])
+					.optional()
+					.describe(
+						'Set to "diverse" to sample n spatially & visually diverse, median-sized, compact exemplars for run(add=[...]).',
+					),
+				n: z
+					.int()
+					.gte(1)
+					.lte(20)
+					.default(5)
+					.describe(
+						'Number of exemplars to pick when pick="diverse" (default 5).',
+					),
 				preview: previewField(),
 			},
 		},
