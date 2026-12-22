@@ -650,6 +650,17 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		"ui/resourceUri": CARD_URI,
 		"openai/outputTemplate": CARD_URI,
 	});
+	expect(tools.find((t) => t.name === "import-layer")?._meta).toEqual({
+		ui: { resourceUri: CARD_URI },
+		"ui/resourceUri": CARD_URI,
+		"openai/outputTemplate": CARD_URI,
+	});
+	expect(page.text).toContain("W.tool === 'import-layer'");
+	expect(page.text).toContain("w-qa");
+	expect(page.text).toContain("w-color-by");
+	expect(page.text).toContain("w-toggle-removed");
+	expect(page.text).toContain("w-toggle-outlines");
+	expect(page.text).toContain("w-tooltip");
 	expect(tools.find((t) => t.name === "list-mosaics")?._meta).toEqual({
 		ui: { resourceUri: CARD_URI },
 		"ui/resourceUri": CARD_URI,

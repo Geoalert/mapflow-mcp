@@ -1352,6 +1352,7 @@ export function interactiveTools(
 			description:
 				"Import an existing Mapflow processing result (processing=<uuid>), URL, or base64 GeoJSON/GPKG/SHP into the session as a run to polish. Returns {run, count, classes?, next}.",
 			annotations: WRITE_SAFE,
+			_meta: CARD_META,
 			route: ROUTES["import-layer"],
 			inputSchema: {
 				sid: sidField(),

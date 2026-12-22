@@ -266,7 +266,9 @@
       const f = W.state.finished;
       return find(W.run) || (f && find(f.run)) || runs[runs.length - 1];
     }
-    if ((W.tool === 'run' || W.tool === 'run-mapflow-model') && W.run) return find(W.run) || runs[runs.length - 1];
+    if ((W.tool === 'run' || W.tool === 'run-mapflow-model' || W.tool === 'import-layer') && W.run) {
+      return find(W.run) || runs[runs.length - 1];
+    }
     return runs[runs.length - 1];
   }
 
@@ -316,9 +318,23 @@
     };
   })();
 
-  // --- The map ------------------------------------------------------------------------
+  // --- The map & Visual QA toolbar ----------------------------------------------------
 
+  const CLASS_PALETTE = ['#46eb64', '#4cc9f0', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#84cc16',
+                         '#38bdf8', '#e879f9'];
   let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), imageBounds = null, imageWidth = 0;
+  const qa = {
+    colorBy: 'status',
+    showRemoved: true,
+    outlinesVisible: true,
+    runData: null,
+    classColors: new Map(),
+    classCounts: [],
+    areaStats: null,
+    scoreCount: 0,
+    diffCounts: {added: 0, removed: 0, unchanged: 0},
+    runsSig: '',
+  };
 
   function zoomMax(w, h) { let z = 0; while ((256 << z) < Math.max(w, h)) z++; return z; }
   const unproject = (x, y) => map.unproject([x, y], Z);
@@ -326,6 +342,256 @@
   const boxBounds = (b) => L.latLngBounds(unproject(b[0], b[3]), unproject(b[2], b[1]));
   const rings = (outline) => outline.map((polygon) => polygon.map((ring) => ring.map(([x, y]) => unproject(x, y))));
   const fullscreen = () => W.context.displayMode === 'fullscreen';
+
+  function areaValue(d) {
+    if (d.area_m2 !== null && d.area_m2 !== undefined) return Number(d.area_m2);
+    if (d.area_px !== null && d.area_px !== undefined) return Number(d.area_px);
+    if (Array.isArray(d.box) && d.box.length === 4) {
+      return Math.max(0, (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]));
+    }
+    return 0;
+  }
+
+  function formatArea(d) {
+    if (d.area_m2 !== null && d.area_m2 !== undefined) {
+      const v = Number(d.area_m2);
+      return `${v >= 100 ? Math.round(v).toLocaleString('en-US') : fmt(v, 1)} m²`;
+    }
+    const v = areaValue(d);
+    return `${Math.round(v).toLocaleString('en-US')} px`;
+  }
+
+  function formatAreaStat(v, unit) {
+    if (unit === 'm²') return `${v >= 100 ? Math.round(v).toLocaleString('en-US') : fmt(v, 1)} m²`;
+    return `${Math.round(v).toLocaleString('en-US')} px`;
+  }
+
+  function confidenceColor(score) {
+    const t = Math.max(0, Math.min(1, Number(score)));
+    const [r0, g0, b0, r1, g1, b1, u] = t <= 0.5
+      ? [239, 68, 68, 245, 158, 11, t * 2]
+      : [245, 158, 11, 34, 197, 94, (t - 0.5) * 2];
+    const r = Math.round(r0 + (r1 - r0) * u);
+    const g = Math.round(g0 + (g1 - g0) * u);
+    const b = Math.round(b0 + (b1 - b0) * u);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function computeRunMeta(data) {
+    const dets = (data && data.detections) || [];
+    const removed = (data && data.removed) || [];
+    let added = 0, unchanged = 0, scoreCount = 0;
+    const labelMap = new Map();
+    const areas = [];
+    let hasM2 = false;
+    for (const d of dets) {
+      if (d.made) added++;
+      else unchanged++;
+      if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) scoreCount++;
+      const lbl = d.label || 'object';
+      labelMap.set(lbl, (labelMap.get(lbl) || 0) + 1);
+      if (d.area_m2 !== null && d.area_m2 !== undefined) hasM2 = true;
+      areas.push(areaValue(d));
+    }
+    qa.diffCounts = {added, removed: removed.length, unchanged};
+    qa.scoreCount = scoreCount;
+    qa.classCounts = [...labelMap.entries()].sort((a, b) => b[1] - a[1]);
+    qa.classColors = new Map();
+    qa.classCounts.forEach(([lbl], idx) => qa.classColors.set(lbl, CLASS_PALETTE[idx % CLASS_PALETTE.length]));
+    if (areas.length) {
+      areas.sort((a, b) => a - b);
+      const mid = areas[Math.floor(areas.length / 2)];
+      const largeThr = mid * 2;
+      const hugeThr = mid * 3.5;
+      let oversized = 0;
+      if (mid > 0) for (const a of areas) if (a > hugeThr) oversized++;
+      qa.areaStats = {unit: hasM2 ? 'm²' : 'px', median: mid, largeThr, hugeThr, oversized};
+    } else {
+      qa.areaStats = null;
+    }
+  }
+
+  function styleForDetection(d) {
+    if (qa.colorBy === 'class') {
+      const c = qa.classColors.get(d.label || 'object') || GREEN;
+      return {color: c, weight: 2, dashArray: null, fillColor: c, fillOpacity: 0.12};
+    }
+    if (qa.colorBy === 'confidence') {
+      if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) {
+        const c = confidenceColor(d.score);
+        return {color: c, weight: 2, dashArray: null, fillColor: c, fillOpacity: 0.16};
+      }
+      return {color: '#94a3b8', weight: 1.5, dashArray: '3 3', fillColor: '#94a3b8', fillOpacity: 0.08};
+    }
+    if (qa.colorBy === 'area') {
+      const a = areaValue(d);
+      if (qa.areaStats && qa.areaStats.median > 0) {
+        if (a > qa.areaStats.hugeThr) return {color: '#f43f5e', weight: 3, dashArray: null, fillColor: '#f43f5e', fillOpacity: 0.26};
+        if (a > qa.areaStats.largeThr) return {color: '#f59e0b', weight: 2.3, dashArray: null, fillColor: '#f59e0b', fillOpacity: 0.16};
+      }
+      return {color: '#38bdf8', weight: 1.8, dashArray: null, fillColor: '#38bdf8', fillOpacity: 0.08};
+    }
+    if (d.made) return {color: CYAN, weight: 2.4, dashArray: null, fillColor: CYAN, fillOpacity: 0.14};
+    return {color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08};
+  }
+
+  function showTooltip(d, isRemoved, evt) {
+    const tip = $('#w-tooltip'), wrap = $('.w-map-wrap');
+    if (!tip || !wrap || !qa.outlinesVisible) return;
+    const tag = isRemoved ? ' (removed)' : d.made ? ` (${d.made})` : '';
+    const parts = [
+      `<b>#${escapeHTML(d.id)}${escapeHTML(tag)}</b>`,
+      escapeHTML(d.label || 'object'),
+      escapeHTML(formatArea(d)),
+    ];
+    if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) {
+      parts.push(`score ${escapeHTML(fmt(d.score, 2))}`);
+    }
+    tip.innerHTML = parts.join(' · ');
+    tip.hidden = false;
+    const oe = evt && evt.originalEvent;
+    if (oe) {
+      const rect = wrap.getBoundingClientRect();
+      const x = oe.clientX - rect.left + 12;
+      const y = oe.clientY - rect.top - 28;
+      const maxX = Math.max(8, rect.width - tip.offsetWidth - 8);
+      const maxY = Math.max(8, rect.height - tip.offsetHeight - 8);
+      tip.style.left = `${Math.max(8, Math.min(x, maxX))}px`;
+      tip.style.top = `${Math.max(8, Math.min(y < 8 ? oe.clientY - rect.top + 14 : y, maxY))}px`;
+    }
+  }
+
+  function hideTooltip() {
+    const tip = $('#w-tooltip');
+    if (tip) tip.hidden = true;
+  }
+
+  function syncLayerVisibility() {
+    if (!map || !layers) return;
+    if (qa.outlinesVisible) {
+      if (!map.hasLayer(layers.runs)) layers.runs.addTo(map);
+      if (qa.showRemoved && !map.hasLayer(layers.removed)) layers.removed.addTo(map);
+      else if (!qa.showRemoved && map.hasLayer(layers.removed)) map.removeLayer(layers.removed);
+    } else {
+      if (map.hasLayer(layers.runs)) map.removeLayer(layers.runs);
+      if (map.hasLayer(layers.removed)) map.removeLayer(layers.removed);
+      hideTooltip();
+    }
+  }
+
+  function setOutlinesVisible(visible) {
+    qa.outlinesVisible = !!visible;
+    syncLayerVisibility();
+    updateQaButtons();
+    updateLegend();
+  }
+
+  function swatch(color, dashed = false) {
+    return el('span', {class: `w-swatch${dashed ? ' dashed' : ''}`, style: `color:${color};background:${color}33`});
+  }
+
+  function updateLegend() {
+    const legend = $('#w-legend');
+    if (!legend) return;
+    const data = qa.runData;
+    if (!data) { legend.hidden = true; return; }
+    legend.hidden = false;
+    if (!qa.outlinesVisible) {
+      legend.replaceChildren(el('span', {text: `${data.run}: outlines hidden · press or release Space to restore`}));
+      return;
+    }
+    const n = data.detections.length;
+    if (qa.colorBy === 'status') {
+      const {added, removed, unchanged} = qa.diffCounts;
+      if (added || removed) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run}: ${n} outlines`}),
+          el('span', {}, swatch(CYAN), `+${added} added`),
+          el('span', {}, swatch(RED, true), `-${removed} removed`),
+          el('span', {}, swatch(GREEN), `${unchanged} unchanged`),
+        );
+      } else {
+        legend.replaceChildren(
+          el('span', {}, swatch(GREEN), `${data.run}: ${n} outlines · click to select · Space to peek`),
+        );
+      }
+      return;
+    }
+    if (qa.colorBy === 'class') {
+      const items = qa.classCounts.slice(0, 6).map(([lbl, cnt]) => el('span', {},
+        swatch(qa.classColors.get(lbl) || GREEN), `${lbl} (${cnt})`));
+      if (qa.classCounts.length > 6) items.push(el('span', {text: `+${qa.classCounts.length - 6} more`}));
+      legend.replaceChildren(el('span', {text: `${data.run} · Class:`}), ...items);
+      return;
+    }
+    if (qa.colorBy === 'confidence') {
+      if (qa.scoreCount > 0) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run} · Confidence:`}),
+          el('span', {text: '0.0'}),
+          el('span', {class: 'w-grad'}),
+          el('span', {text: `1.0 (${qa.scoreCount}/${n} scored)`}),
+        );
+      } else {
+        legend.replaceChildren(el('span', {text: `${data.run} · Confidence: no scores in this run`}));
+      }
+      return;
+    }
+    if (qa.colorBy === 'area') {
+      const st = qa.areaStats;
+      if (st && st.median > 0) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run} · Area (med ${formatAreaStat(st.median, st.unit)}):`}),
+          el('span', {}, swatch('#38bdf8'), 'normal'),
+          el('span', {}, swatch('#f59e0b'), `>${formatAreaStat(st.largeThr, st.unit)}`),
+          el('span', {}, swatch('#f43f5e'), `${st.oversized} oversized (>${formatAreaStat(st.hugeThr, st.unit)})`),
+        );
+      } else {
+        legend.replaceChildren(el('span', {text: `${data.run} · Area: ${n} outlines`}));
+      }
+    }
+  }
+
+  function updateQaButtons() {
+    const remBtn = $('#w-toggle-removed');
+    if (remBtn) {
+      const nRem = qa.diffCounts.removed;
+      remBtn.hidden = !nRem;
+      remBtn.classList.toggle('active', qa.showRemoved);
+      remBtn.setAttribute('aria-pressed', String(qa.showRemoved));
+      remBtn.textContent = qa.showRemoved ? `Hide removed (-${nRem})` : `Show removed (-${nRem})`;
+    }
+    const outBtn = $('#w-toggle-outlines');
+    if (outBtn) {
+      outBtn.classList.toggle('active', qa.outlinesVisible);
+      outBtn.setAttribute('aria-pressed', String(qa.outlinesVisible));
+      outBtn.replaceChildren(
+        qa.outlinesVisible ? 'Outlines' : 'Outlines: off',
+        el('span', {class: 'w-kbd', text: 'Space'}),
+      );
+    }
+    const colorSel = $('#w-color-by');
+    if (colorSel && colorSel.value !== qa.colorBy) colorSel.value = qa.colorBy;
+  }
+
+  function renderQaBar(run) {
+    const bar = $('#w-qa');
+    if (!bar) return;
+    const runs = (W.state && W.state.runs) || [];
+    bar.hidden = !runs.length;
+    if (bar.hidden) return;
+    const sel = $('#w-run-select');
+    const sig = runs.map((r) => `${r.run}:${r.count}:${r.kind || ''}:${r.status}`).join('|');
+    if (sel && sig !== qa.runsSig) {
+      qa.runsSig = sig;
+      sel.replaceChildren(...runs.map((r) => {
+        const tag = r.kind === 'edit' ? ', edit' : r.kind === 'import' ? ', import' : '';
+        return el('option', {value: r.run, text: `${r.run} (${r.count}${tag})`});
+      }));
+    }
+    if (sel && run && sel.value !== run.run) sel.value = run.run;
+    updateQaButtons();
+  }
 
   function ensureMap(info) {
     if (map || !info || !info.width) return;
@@ -348,8 +614,9 @@
     for (const type of ['pointerdown', 'wheel', 'keydown']) {
       map.getContainer().addEventListener(type, () => { autoFit = false; }, {passive: true});
     }
-    layers = {aoi: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map), examples: L.layerGroup().addTo(map),
-              marks: L.layerGroup().addTo(map)};
+    map.getContainer().addEventListener('mouseleave', hideTooltip);
+    layers = {aoi: L.layerGroup().addTo(map), removed: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map),
+              examples: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map)};
     map.on('click', (e) => {
       const [x, y] = project(e.latlng);
       if (x < 0 || y < 0 || x > info.width || y > info.height) return;
@@ -404,7 +671,17 @@
   }
 
   async function drawRun(run) {
-    if (!run) { layers.runs.clearLayers(); outlines = new Map(); runKey = ''; return; }
+    if (!run) {
+      layers.runs.clearLayers();
+      layers.removed.clearLayers();
+      outlines = new Map();
+      qa.runData = null;
+      qa.diffCounts = {added: 0, removed: 0, unchanged: 0};
+      runKey = '';
+      updateQaButtons();
+      updateLegend();
+      return;
+    }
     const key = `${run.run}|${run.status}|${run.count}|${run.tiles_done}`;
     if (key === runKey) return;
     runKey = key;
@@ -413,22 +690,38 @@
       data = await fetchJSON(`${BASE}/agent/${enc(W.sid)}/runs/${enc(run.run)}.json`);
     } catch (_) { runKey = ''; return; }
     if (shownRun() && shownRun().run !== run.run) return; // another run was picked meanwhile
+    qa.runData = data;
+    computeRunMeta(data);
     layers.runs.clearLayers();
+    layers.removed.clearLayers();
     outlines = new Map();
     draft.dets = [];
+    hideTooltip();
+    for (const d of (data.removed || [])) {
+      const options = {color: RED, weight: 2, dashArray: '5 4', fillColor: RED, fillOpacity: 0.14,
+                       bubblingMouseEvents: false};
+      const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
+      layer.on('mouseover', (e) => showTooltip(d, true, e));
+      layer.on('mousemove', (e) => showTooltip(d, true, e));
+      layer.on('mouseout', hideTooltip);
+      layer.addTo(layers.removed);
+    }
     for (const d of data.detections) {
-      const options = {color: GREEN, weight: 2, fillOpacity: 0.08, bubblingMouseEvents: false};
+      const options = {...styleForDetection(d), bubblingMouseEvents: false};
       const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
       layer.on('click', () => toggleDraftDet(d.id));
+      layer.on('mouseover', (e) => showTooltip(d, false, e));
+      layer.on('mousemove', (e) => showTooltip(d, false, e));
+      layer.on('mouseout', hideTooltip);
       layer.addTo(layers.runs);
-      outlines.set(d.id, layer);
+      outlines.set(d.id, {layer, det: d});
     }
+    syncLayerVisibility();
     styleMarked();
     renderDraft();
     renderMarks();
-    const legend = $('#w-legend');
-    legend.hidden = false;
-    legend.textContent = `${run.run}: ${data.detections.length} outlines · click objects to multi-select, or click the map to mark a point`;
+    updateQaButtons();
+    updateLegend();
   }
 
   // --- Marks: click points + multi-select objects with free-form feedback -------------
@@ -474,9 +767,10 @@
 
   function styleMarked() {
     const selectedSet = new Set(draft.dets);
-    for (const [id, layer] of outlines) {
+    for (const [id, entry] of outlines) {
+      const {layer, det} = entry;
       if (selectedSet.has(id)) {
-        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.28});
+        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.34});
       } else {
         const m = markOf(id);
         if (m && m.kind === 'wrong') {
@@ -484,7 +778,7 @@
         } else if (m && m.kind === 'objects') {
           layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22});
         } else {
-          layer.setStyle({color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08});
+          layer.setStyle(styleForDetection(det));
         }
       }
     }
@@ -1628,6 +1922,7 @@
     $('#w-fold-sum').textContent = W.folded ? foldSummary(run) : '';
     if (W.folded) { updateContext(); return; }
     ensureMap(s.image_info);
+    renderQaBar(run);
     renderRun(run);
     renderFinished(run);
     renderMarks();
@@ -1718,9 +2013,35 @@
                         title: 'The image page with this run’s query',
                         onclick: () => { const r = shownRun(); const url = r ? r.open_in_demo : W.state && W.state.open_in_demo; if (url) openLink(url); }}),
           el('button', {class: 'w-button', id: 'w-full', text: 'Full screen', hidden: true, onclick: toggleFullscreen}))),
+      el('div', {class: 'w-qa', id: 'w-qa', hidden: true},
+        el('select', {class: 'w-select', id: 'w-run-select', 'aria-label': 'Run', title: 'Switch run',
+                      onchange: (e) => { W.picked = e.target.value; render(); }}),
+        el('select', {class: 'w-select', id: 'w-color-by', 'aria-label': 'Color by', title: 'Color outlines by',
+                      onchange: (e) => {
+                        qa.colorBy = e.target.value;
+                        styleMarked();
+                        updateLegend();
+                      }},
+          el('option', {value: 'status', text: 'Color: Status (diff)'}),
+          el('option', {value: 'class', text: 'Color: Class'}),
+          el('option', {value: 'confidence', text: 'Color: Confidence'}),
+          el('option', {value: 'area', text: 'Color: Area'})),
+        el('span', {class: 'w-qa-spacer'}),
+        el('button', {type: 'button', class: 'w-button active', id: 'w-toggle-removed', hidden: true,
+                      'aria-pressed': 'true', title: 'Toggle removed polygons from parent run',
+                      onclick: () => {
+                        qa.showRemoved = !qa.showRemoved;
+                        syncLayerVisibility();
+                        updateQaButtons();
+                      }}, 'Hide removed'),
+        el('button', {type: 'button', class: 'w-button active', id: 'w-toggle-outlines', 'aria-pressed': 'true',
+                      title: 'Hide or show outlines (press or hold Space to peek at raw imagery)',
+                      onclick: () => setOutlinesVisible(!qa.outlinesVisible)},
+          'Outlines', el('span', {class: 'w-kbd', text: 'Space'}))),
       el('div', {class: 'w-map-wrap'},
         el('div', {class: 'w-map', id: 'w-map'}),
         el('div', {class: 'w-message', id: 'w-message', text: 'Waiting for the session…'}),
+        el('div', {class: 'w-tooltip', id: 'w-tooltip', hidden: true}),
         el('div', {class: 'w-legend', id: 'w-legend', hidden: true})),
       el('div', {class: 'w-run', id: 'w-run'}),
       el('div', {class: 'w-finished', id: 'w-finished', hidden: true}),
@@ -1772,6 +2093,34 @@
       message(`This card shows a session of ${BRAND}; open it from a chat.`);
     }
   }
+
+  // Hold or press Space to peek at raw imagery underneath (ignored when typing in inputs/selects).
+  let spaceDownAt = 0, spacePrevVisible = true;
+  const isEditable = (el) => !!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !map || W.folded || isEditable(e.target)) return;
+    e.preventDefault();
+    if (e.repeat || spaceDownAt) return;
+    spaceDownAt = Date.now();
+    spacePrevVisible = qa.outlinesVisible;
+    if (qa.outlinesVisible) setOutlinesVisible(false);
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.code !== 'Space' || !spaceDownAt) return;
+    e.preventDefault();
+    const heldMs = Date.now() - spaceDownAt;
+    spaceDownAt = 0;
+    if (heldMs >= 220) {
+      setOutlinesVisible(spacePrevVisible);
+    } else {
+      setOutlinesVisible(!spacePrevVisible);
+    }
+  });
+  window.addEventListener('blur', () => {
+    if (!spaceDownAt) return;
+    spaceDownAt = 0;
+    setOutlinesVisible(spacePrevVisible);
+  });
 
   start();
 })();
