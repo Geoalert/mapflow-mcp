@@ -417,6 +417,31 @@ test("transform accepts enrichment and Overture operations and forwards their op
 	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(5);
 });
 
+test("transform accepts snap_to_neighbors and forwards distance and unit", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "transform",
+		arguments: {
+			sid: "s4",
+			op: "snap_to_neighbors",
+			distance: 1.5,
+			unit: "m",
+		},
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls).toHaveLength(1);
+	expect(calls[0]?.body).toEqual({
+		op: "snap_to_neighbors",
+		distance: 1.5,
+		unit: "m",
+		overtureMode: "load",
+		inAoi: false,
+		iterations: 2,
+		minIou: 0.8,
+		note: "",
+	});
+});
+
 test("the joint instructions describe all four routing paths", () => {
 	const text = serverInstructions(config()) ?? "";
 	expect(text).toContain("Path 1 (Standard Processing");

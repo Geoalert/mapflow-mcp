@@ -753,7 +753,7 @@ export function interactiveTools(
 			name: "transform",
 			title: "Interactive: Transform or filter a run",
 			description:
-				"Run a reusable, publishable post-processing step on a run (or selection/ids), creating normal run r<k+1> (inherits parent audit checks!). Includes op='filter' (drop by minArea/maxArea/minScore/minCompactness/inAoi), geometry cleanup (simplify, smooth, rectangles, regularize_buildings, split_necks, buffer, opening, closing, fill_holes, remove_overlaps, merge_slivers, dissolve — NEVER use dissolve/closing on countable individual objects because they merge touching shapes!), Overture masking (overture_mask), and height/class enrichment. Returns {run, count, op, changed?, gone?, delta?}.",
+				"Run a post-processing step on a run (or selection/ids), creating normal run r<k+1> (inherits parent audit checks!). Includes op='filter' (drop by minArea/maxArea/minScore/minCompactness/inAoi), geometry cleanup (simplify, smooth, rectangles, regularize_buildings, split_necks, buffer, opening, closing, fill_holes, remove_overlaps, snap_to_neighbors — aligns adjacent polygons & closes narrow gaps without merging, merge_slivers, dissolve — NEVER use dissolve/closing on countable individual objects because they merge touching shapes!), Overture masking (overture_mask), and height/class enrichment. Returns {run, count, op, changed?, gone?, vertices_before?, vertices_after?, overlaps_before?, overlaps_after?, delta?}.",
 			annotations: WRITE_SAFE,
 			route: ROUTES.transform,
 			inputSchema: {
@@ -770,6 +770,7 @@ export function interactiveTools(
 						"rectangles",
 						"convex_hull",
 						"remove_overlaps",
+						"snap_to_neighbors",
 						"merge_slivers",
 						"dissolve",
 						"split_necks",
@@ -831,7 +832,9 @@ export function interactiveTools(
 					.gte(-500)
 					.lte(500)
 					.optional()
-					.describe("buffer/opening/closing/dissolve distance in unit."),
+					.describe(
+						"buffer/opening/closing/dissolve/snap_to_neighbors distance in unit (snap_to_neighbors default: 2 px or 0.5 m).",
+					),
 				unit: z
 					.enum(["px", "m", "m2"])
 					.default("px")

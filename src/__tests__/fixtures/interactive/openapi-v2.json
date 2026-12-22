@@ -4124,6 +4124,7 @@
        "rectangles",
        "convex_hull",
        "remove_overlaps",
+       "snap_to_neighbors",
        "merge_slivers",
        "dissolve",
        "split_necks",
