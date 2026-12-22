@@ -83,8 +83,8 @@ If instead the processing has systematic low recall, wrong scale/resolution, thr
 1. Intake: add-image(processing=<id>, optional aoi/geometryId if >5 km²) -> image-status(waitSeconds=15) -> start-session -> import-layer(sid, processing=<id>, classes?) -> view(sid). Share live_url.
 2. Intent: state edge cases, AOI, and stopping criteria; wait for user OK unless told to proceed.
 3. Polish (keep short — max 2-3 review-queue + batch edit rounds, max 3-4 view zooms):
-   - Merged outlines first: review-queue(sid, by="large") -> cut clearly merged outlines in one batch edit(add=[[x1,y1],[x2,y2],...], delete=[...]). Never split a single object.
-   - Localized misses: for sparse scored layers (<100), sheet(pick="borderline", at=<lower>) -> edit(copy=[...]); for dense/unscored misses, review-queue(sid, by="cells") -> batch edit(add/delete/merge).
+   - Defect triage first: review-queue(sid, by="anomalies") -> fix clear tagged defects ([merge]/[overlap]/[sliver]/[low_score]) in one batch edit(add=[[x1,y1],[x2,y2],...], delete=[...], merge=[[...]]). If done+clean, skip editing! Never split a single object.
+   - Localized misses: for sparse scored layers (<100), sheet(pick="borderline", at=<lower>) -> edit(copy=[...]); for dense/unscored misses, review-queue(sid, by="miss_hotspots", other?) -> batch edit(add/delete/merge) on top hotspot cells.
    - Watch delta.warning so edits never regress the layer.
 4. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), then save-layer(sid, name=...) -> layer-status(sid, workflow=...).`;
 

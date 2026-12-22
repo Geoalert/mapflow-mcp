@@ -3020,7 +3020,9 @@
         "enum": [
          "large",
          "cells",
-         "disagreements"
+         "disagreements",
+         "anomalies",
+         "miss_hotspots"
         ],
         "type": "string"
        },
@@ -3096,7 +3098,9 @@
         "enum": [
          "large",
          "cells",
-         "disagreements"
+         "disagreements",
+         "anomalies",
+         "miss_hotspots"
         ],
         "type": "string"
        },

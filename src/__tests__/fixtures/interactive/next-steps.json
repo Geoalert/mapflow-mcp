@@ -384,6 +384,18 @@
   "words": "review(fix={delete: [the wrong ones of in_run], copy: [the right ones of from_other]}) applies them and goes on"
  },
  {
+  "next": {
+   "step": "review-anomalies"
+  },
+  "words": "Inspect tagged suspects ([merge], [overlap], [sliver], [low_score]): fix clear defects in one batch with edit(delete=[...], add=[[x1,y1],[x2,y2],...], merge=[[...]]) (one point per object inside a merged outline cuts it; skip clean items), then call review-queue(sid) for the next batch or stop if clean."
+ },
+ {
+  "next": {
+   "step": "review-miss-hotspots"
+  },
+  "words": "Highest-miss-density cell shown first: add missed objects or fix errors in one batch with edit(add=[[x,y],...], delete=[...], merge=[[...]]), then call review-queue(sid) for the next hotspot cell (stop once cells look clean)."
+ },
+ {
   "next": [
    {
     "step": "seed-judge",

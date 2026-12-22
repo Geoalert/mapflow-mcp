@@ -11,10 +11,10 @@ Verify regions with audit-points (label EVERY point 1..N) or objects with sheet(
 
 	"polish-steps": `Polish Workflow (Path 2A -- fix localized errors on an imported layer):
 1. Inspect: view(sid) to see the layer and agree intent/AOI (skip waiting if user said to proceed).
-2. Fix merged outlines first (max 2 batches): call review-queue(sid, by="large") -> cut clearly merged outlines with one batch edit(add=[[x1,y1],[x2,y2],...], delete=[...]) (one point per object inside a merged outline cuts cleanly along boundaries; never split a single object).
+2. Triage defects first (max 2 batches): call review-queue(sid, by="anomalies") -> inspect tagged suspects ([merge], [overlap], [sliver], [low_score]); if done+clean, skip editing! Otherwise fix clear defects in one batch edit(add=[[x1,y1],[x2,y2],...], delete=[...], merge=[[...]]) (one point per object inside a merged outline cuts cleanly along boundaries; never split a single object).
 3. Fix localized misses (max 2-3 batches):
    - Sparse (<100 objects, scored layer): sheet(pick="borderline", at=<lower>) -> edit(copy=["r1.b4",...]).
-   - Dense/unscored misses: review-queue(sid, by="cells") -> batch edit(add=[[x,y],...], delete=[...], merge=[[...]]).
+   - Dense/unscored misses: review-queue(sid, by="miss_hotspots", other?) -> batch edit(add=[[x,y],...], delete=[...], merge=[[...]]) on top hotspot cells; stop once cells look clean.
    - Systemic errors (bad threshold, wrong scale, cross-class overlap): STOP manual editing and escalate to Path 2B (run-mapflow-model / combine / transform)!
 4. Cap inspection: max 3-4 view zooms and 2-3 review-queue batches. Watch delta.warning so edits never regress the run.
 5. Verify once (sheet(pick="random") + audit if cells weren't reviewed), call finish(sid, summary=...), and if requested save-layer(sid, name=...) -> layer-status(sid, workflow=...).`,

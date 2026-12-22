@@ -101,7 +101,7 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"label-points": (v) =>
 		`Label EVERY point 1..N as in/out/unsure from the crosshair crops, then call audit-points(sid, run="${str(v.run)}", audit="${str(v.audit)}", labels={"1":"in",...}).`,
 	"polish-layer": () =>
-		'Polish: review-queue(by="large") -> batch edit(...) -> review-queue(by="cells") if misses remain -> random sheet & audit -> finish.',
+		'Polish: review-queue(by="anomalies") -> batch edit(...) -> review-queue(by="miss_hotspots") if misses remain -> random sheet & audit -> finish.',
 	"save-layer-state": (v) =>
 		`Import running: poll layer-status(sid, workflow=${str(v.workflow)}) until OK.`,
 	finish: (v) =>
@@ -128,6 +128,10 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		"For merged outlines (waist/lobes/multiple tops), cut in one batch with edit(add=[[x1,y1],[x2,y2],...], delete=[...]) (one point per real object inside it), then call review-queue(sid) for the next batch.",
 	"review-disagreements": () =>
 		"Apply fixes in one batch with edit(delete=[...], copy=[...]), then call review-queue(sid) for the next batch.",
+	"review-anomalies": () =>
+		"Inspect tagged suspects ([merge], [overlap], [sliver], [low_score]): fix clear defects in one batch with edit(delete=[...], add=[[x1,y1],[x2,y2],...], merge=[[...]]) (one point per object inside a merged outline cuts it; skip clean items), then call review-queue(sid) for the next batch or stop if clean.",
+	"review-miss-hotspots": () =>
+		"Highest-miss-density cell shown first: add missed objects or fix errors in one batch with edit(add=[[x,y],...], delete=[...], merge=[[...]]), then call review-queue(sid) for the next hotspot cell (stop once cells look clean).",
 };
 
 const isStep = (value: unknown): value is Values & { step: string } =>

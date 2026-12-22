@@ -1063,23 +1063,31 @@ export function interactiveTools(
 			name: "review-queue",
 			title: "Interactive: Inspect next review batch",
 			description:
-				"Read-only review queue: returns the next batch of largest outlines (by='large', 20/page), grid cells (by='cells'), or disagreements vs `other`. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, reviewed, of, done?, next} + image.",
+				"Read-only defect-driven review queue: returns highest-yield anomaly suspects with reason tags (by='anomalies': merges, overlaps/splits, slivers, low-score tail; returns done+clean early if none), cells ranked by likely missed-object density (by='miss_hotspots', optional `other`), largest outlines (by='large'), reading-order cells (by='cells'), or disagreements vs `other`. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, items?, by_tag?, clean?, reviewed, of, done?, next} + image.",
 			annotations: READ_CURSOR,
 			route: ROUTES["review-queue"],
 			inputSchema: {
 				sid: sidField(),
 				run: runField(),
 				by: z
-					.enum(["large", "cells", "disagreements"])
+					.enum([
+						"anomalies",
+						"miss_hotspots",
+						"large",
+						"cells",
+						"disagreements",
+					])
 					.optional()
 					.describe(
-						"large (merged outlines), cells (missed objects), or disagreements (vs other).",
+						"anomalies (composite defect triage: merges/overlaps/slivers/low-score, early-exits when clean), miss_hotspots (cells ranked by missed-object density, optional other), large (largest outlines), cells (reading order), or disagreements (vs other).",
 					),
 				other: z
 					.string()
 					.max(16)
 					.optional()
-					.describe("disagreements: run to compare with."),
+					.describe(
+						"disagreements or miss_hotspots: second run to compare against.",
+					),
 				cell: z.int().gte(32).lte(8192).optional(),
 				restart: z.boolean().default(false),
 			},
