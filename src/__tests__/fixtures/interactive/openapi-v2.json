@@ -3069,6 +3069,11 @@
       ],
       "title": "Other"
      },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
+     },
      "restart": {
       "default": false,
       "title": "Restart",
@@ -3134,6 +3139,11 @@
        }
       ],
       "title": "Other"
+     },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
      },
      "restart": {
       "default": false,
@@ -3802,7 +3812,8 @@
        "bottom",
        "largest",
        "smallest",
-       "not_in"
+       "not_in",
+       "changed"
       ],
       "title": "Pick",
       "type": "string"
@@ -4725,6 +4736,18 @@
       "title": "Aoi",
       "type": "boolean"
      },
+     "diff": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Diff"
+     },
      "hide": {
       "anyOf": [
        {
@@ -4758,6 +4781,11 @@
        }
       ],
       "title": "Preview"
+     },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
      },
      "region": {
       "title": "Region"

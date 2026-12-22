@@ -677,3 +677,65 @@ test("without a Fewshot model its tool and arguments are left out", async () => 
 			.sort(),
 	).toEqual(["mapflow-models", "run-mapflow-model"]);
 });
+
+test("G3 diff view, rawBeside, changed sheet, and local reshape op forward cleanly", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "view",
+		arguments: { sid: "s4", run: "r2", diff: "r1", rawBeside: true },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/view");
+	expect(seen.at(-1)?.body).toMatchObject({
+		run: "r2",
+		diff: "r1",
+		rawBeside: true,
+	});
+
+	await c.callTool({
+		name: "sheet",
+		arguments: { sid: "s4", run: "r2", pick: "changed", other: "r1" },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/sheet");
+	expect(seen.at(-1)?.body).toMatchObject({
+		run: "r2",
+		pick: "changed",
+		other: "r1",
+	});
+
+	await c.callTool({
+		name: "review-queue",
+		arguments: { sid: "s4", by: "large", rawBeside: true },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe(
+		"/api/agent/v2/sessions/s4/review-queue",
+	);
+	expect(seen.at(-1)?.body).toMatchObject({ by: "large", rawBeside: true });
+
+	await c.callTool({
+		name: "edit",
+		arguments: {
+			sid: "s4",
+			reshape: [
+				{
+					id: "r1.1",
+					op: "add",
+					box: [10, 10, 40, 40],
+					include: [[25, 25]],
+				},
+				{
+					id: "r1.2",
+					op: "erase",
+					box: [50, 50, 80, 80],
+					exclude: [[65, 65]],
+				},
+			],
+		},
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/edit");
+	expect(seen.at(-1)?.body).toMatchObject({
+		reshape: [
+			{ id: "r1.1", op: "add", box: [10, 10, 40, 40], include: [[25, 25]] },
+			{ id: "r1.2", op: "erase", box: [50, 50, 80, 80], exclude: [[65, 65]] },
+		],
+	});
+});

@@ -880,7 +880,7 @@ export function interactiveTools(
 			name: "view",
 			title: "Interactive: View image or region",
 			description:
-				"Render the whole image (with labelled grid cells A1..Z9) or a zoomed region with a run's outlines. Keep zooms minimal (<=4 per session) to preserve context. Cell refs like 'A1:B2' auto-resolve against the last gridded view. Returns {preview, cells?, objects, run, k} + image.",
+				"Render the whole image (with labelled grid cells A1..Z9) or a zoomed region with a run's outlines. Pass diff=<earlier_run> to see unchanged (faint green), added (cyan), and removed (dashed red) with {unchanged, added, removed} counts; pass rawBeside=true for side-by-side overlay vs clean raw imagery. Keep zooms minimal (<=4 per session) to preserve context. Returns {preview, cells?, objects, run, k, diff?} + image.",
 			annotations: READ,
 			route: ROUTES.view,
 			inputSchema: {
@@ -898,13 +898,26 @@ export function interactiveTools(
 					)
 					.optional(),
 				preview: previewField(),
+				diff: z
+					.string()
+					.max(16)
+					.optional()
+					.describe(
+						"Compare run against this earlier run: unchanged faint green, added bright cyan, removed dashed red, plus {unchanged, added, removed} counts.",
+					),
+				rawBeside: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Render clean raw imagery beside the outlined view so boundaries can be verified without outline occlusion.",
+					),
 			},
 		},
 		{
 			name: "sheet",
 			title: "Interactive: Contact sheet of detections",
 			description:
-				"Show a contact sheet of crops from a run or selection: random (precision estimate), borderline (tune threshold around `at`), top/bottom (scores), largest/smallest (merged/junk), not_in (diff vs `other`), or boundary (Fewshot edges). Returns {run, pick, shown, of, items} + image.",
+				"Show a contact sheet of crops from a run or selection: random (precision estimate), borderline (tune threshold around `at`), top/bottom (scores), largest/smallest (merged/junk), not_in (diff vs `other`), changed (only added/removed/reshaped vs `other`), or boundary (Fewshot edges). Returns {run, pick, shown, of, items} + image.",
 			annotations: READ,
 			route: ROUTES.sheet,
 			inputSchema: {
@@ -921,6 +934,7 @@ export function interactiveTools(
 									"largest",
 									"smallest",
 									"not_in",
+									"changed",
 									"boundary",
 								]
 							: [
@@ -931,6 +945,7 @@ export function interactiveTools(
 									"largest",
 									"smallest",
 									"not_in",
+									"changed",
 								],
 					)
 					.default("random"),
@@ -945,7 +960,7 @@ export function interactiveTools(
 					.string()
 					.max(16)
 					.optional()
-					.describe("not_in: run to compare against."),
+					.describe("not_in/changed: run to compare against."),
 				selection: z
 					.string()
 					.max(12)
@@ -1063,7 +1078,7 @@ export function interactiveTools(
 			name: "review-queue",
 			title: "Interactive: Inspect next review batch",
 			description:
-				"Read-only defect-driven review queue: returns highest-yield anomaly suspects with reason tags (by='anomalies': merges, overlaps/splits, slivers, low-score tail; returns done+clean early if none), cells ranked by likely missed-object density (by='miss_hotspots', optional `other`), largest outlines (by='large'), reading-order cells (by='cells'), or disagreements vs `other`. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, items?, by_tag?, clean?, reviewed, of, done?, next} + image.",
+				"Read-only defect-driven review queue: returns highest-yield anomaly suspects with reason tags (by='anomalies': merges, overlaps/splits, slivers, low-score tail; returns done+clean early if none), cells ranked by likely missed-object density (by='miss_hotspots', optional `other`), largest outlines (by='large'), reading-order cells (by='cells'), or disagreements vs `other`. Pass rawBeside=true to show clean raw imagery beside each overlay for boundary checks without outline occlusion. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, items?, by_tag?, clean?, reviewed, of, done?, next} + image.",
 			annotations: READ_CURSOR,
 			route: ROUTES["review-queue"],
 			inputSchema: {
@@ -1090,6 +1105,12 @@ export function interactiveTools(
 					),
 				cell: z.int().gte(32).lte(8192).optional(),
 				restart: z.boolean().default(false),
+				rawBeside: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Render clean raw imagery side-by-side beside each overlay crop/cell to inspect boundaries without outline occlusion.",
+					),
 			},
 		},
 		{
@@ -1175,9 +1196,18 @@ export function interactiveTools(
 					.array(
 						z.strictObject({
 							id: detRef,
+							op: z
+								.enum(["replace", "add", "erase"])
+								.default("replace")
+								.optional()
+								.describe(
+									"replace (default whole-object re-outline), add (local box-clipped union), or erase (local box-clipped difference) — add/erase preserve 100% of the polygon outside box.",
+								),
 							include: z.array(pointArg).optional(),
 							exclude: z.array(pointArg).optional(),
 							box: boxArg.optional(),
+							points: z.array(xyPoint).min(3).optional(),
+							smooth: z.boolean().optional(),
 						}),
 					)
 					.max(20)
