@@ -296,7 +296,6 @@ test("each tool takes at its route the arguments the app's OpenAPI names, and ne
 	};
 	const OMITTED_BACKEND_ARGS: Record<string, string[]> = {
 		"start-session": ["client"],
-		"import-layer": ["file"],
 		"save-layer": ["workflow"],
 	};
 	const STRICT_REQUIRED_ARGS: Record<string, string[]> = {
@@ -404,4 +403,26 @@ test("widget supports multi-select objects, clicked points, and free-form feedba
 	expect(widgetJs).toContain("toggleDraftPoint");
 	expect(widgetJs).not.toContain("set-query");
 	expect(widgetJs).not.toContain("and run again");
+});
+
+test("import-layer exposes file attachment, chat card meta, and drop-zone widget handler", async () => {
+	const tool = interactiveTools(false).find((t) => t.name === "import-layer");
+	expect(tool).toBeDefined();
+	expect(tool?.inputSchema.file).toBeDefined();
+	expect(tool?._meta).toMatchObject({
+		"openai/fileParams": ["file"],
+		"openai/outputTemplate": "ui://mapflow-interactive/card.html",
+		"ui/resourceUri": "ui://mapflow-interactive/card.html",
+	});
+	expect(tool?.description).toContain("drag-and-drop");
+	expect(String(wordNext({ step: "import-layer-send" }))).toContain(".geojson");
+	const dir = new URL("../interactive/card/", import.meta.url).pathname.replace(
+		/^\/([A-Za-z]:)/,
+		"$1",
+	);
+	const widgetJs = await Bun.file(`${dir}widget.js`).text();
+	expect(widgetJs).toContain("W.tool === 'import-layer'");
+	expect(widgetJs).toContain("layerIntake");
+	expect(widgetJs).toContain("ui/update-model-context");
+	expect(widgetJs).toContain("ui/message");
 });

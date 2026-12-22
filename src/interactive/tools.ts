@@ -1366,9 +1366,9 @@ export function interactiveTools(
 			name: "import-layer",
 			title: "Interactive: Import layer to polish",
 			description:
-				"Import an existing Mapflow processing result (processing=<uuid>), URL, or base64 GeoJSON/GPKG/SHP into the session as a run to polish. Returns {run, count, classes?, next}.",
+				"Import a vector layer (.geojson, .gpkg, zipped .shp) into the session as a run to polish. Accepts an existing Mapflow processing (processing=<uuid>), ChatGPT file attachment (file), public url, or base64 content. Call import-layer(sid) with NO source (optional label/classes/note) to open an inline drag-and-drop upload card in chat (up to 64 MB). Returns {run, count, classes?, next} or {upload, upload_url, limits, next}.",
 			annotations: WRITE_SAFE,
-			_meta: CARD_META,
+			_meta: { ...CARD_META, "openai/fileParams": ["file"] },
 			route: ROUTES["import-layer"],
 			inputSchema: {
 				sid: sidField(),
@@ -1377,6 +1377,17 @@ export function interactiveTools(
 					.max(64)
 					.optional()
 					.describe("Mapflow processing UUID."),
+				file: z
+					.strictObject({
+						download_url: z.url(),
+						file_id: z.string(),
+						file_name: z.string().optional(),
+						mime_type: z.string().optional(),
+					})
+					.optional()
+					.describe(
+						"Vector layer attachment (.geojson/.gpkg/.zip) supplied by the chat host.",
+					),
 				classes: z
 					.array(z.string().max(60))
 					.max(20)

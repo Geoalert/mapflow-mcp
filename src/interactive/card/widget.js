@@ -216,6 +216,7 @@
     if (('images' in d && 'models' in d) || 'mosaics' in d) return 'list-images';
     if ('whole' in d && 'area' in d) return 'select-area';
     if ('upload' in d && 'mosaic' in d) return 'upload-image';
+    if ('upload' in d && 'upload_url' in d && 'limits' in d && !('mosaic' in d)) return 'import-layer';
     if ('upload_url' in d || 'folder' in d || 'job' in d) return 'add-image';
     if ('scales' in d || ('image' in a && !('sid' in a))) return 'start-session';
     if ('summary' in d || 'summary' in a) return 'finish';
@@ -237,6 +238,7 @@
     // Answers from before PLAN.md 28.30 item 8 name their tool in snake_case (start_session).
     W.tool = String(toolName()).replace(/_/g, '-');
     if (W.tool === 'add-image' || W.tool === 'upload-image') { intake.show(); return; }
+    if (W.tool === 'import-layer' && ((W.shown && W.shown.upload) || (W.data && W.data.upload))) { layerIntake.show(); return; }
     if (W.tool === 'list-images' || W.tool === 'list-sessions' || W.tool === 'list-mosaics') { gallery.show(); return; }
     if (W.tool === 'select-area') { picker.fromResult(); return; }
     W.sid = sidOf();
@@ -1853,6 +1855,214 @@
       } catch (_) {
         say(`${got} Tell the agent in the chat.`, 'ok');
       }
+    }
+
+    return {show};
+  })();
+
+  // --- import-layer: inline drag-and-drop vector layer uploader (.geojson / .gpkg / zipped .shp) ---
+
+  const layerIntake = (() => {
+    const LAYER_ACCEPT = '.geojson,.json,.gpkg,.zip,application/geo+json,application/json,application/geopackage+sqlite3,application/zip';
+    const LAYER_EXT = /\.(?:geojson|json|gpkg|zip)$/i;
+    let built = false, sid = null, handle = null, token = null, uploadUrl = null, maxBytes = 64 * (1 << 20);
+    let busy = false, finished = false, checked = false;
+    const fmtBytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20
+      ? `${Math.round(n / (1 << 20))} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+    function say(text, kind = '') {
+      const line = $('#u-status');
+      if (!line) return;
+      line.textContent = text;
+      line.className = `w-status ${kind}`;
+    }
+
+    function build() {
+      if (built) return;
+      built = true;
+      const drop = el('label', {class: 'u-drop', id: 'u-drop', hidden: true},
+        el('input', {type: 'file', id: 'u-file', accept: LAYER_ACCEPT,
+                     onchange: (e) => send(e.target.files[0])}),
+        el('span', {text: 'Drop a .geojson, .gpkg, or zipped .shp here, or'}),
+        el('span', {class: 'w-button primary', text: 'Choose a file'}));
+      for (const type of ['dragenter', 'dragover']) {
+        drop.addEventListener(type, (e) => { e.preventDefault(); drop.classList.add('over'); });
+      }
+      drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+      document.addEventListener('dragover', (e) => e.preventDefault());
+      document.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('over');
+        if (token && e.dataTransfer && e.dataTransfer.files.length) send(e.dataTransfer.files[0]);
+      });
+      $('#app').replaceChildren(el('div', {class: 'w'},
+        el('div', {class: 'w-head'},
+          el('span', {class: 'w-title', text: 'Import a vector layer'}),
+          el('span', {class: 'w-pill', id: 'l-session', hidden: true}),
+          el('span', {class: 'w-sub', id: 'u-sub'})),
+        drop,
+        el('div', {class: 'w-progress', id: 'u-progress', hidden: true},
+          el('div', {class: 'w-bar'}, el('div', {class: 'w-fill', id: 'u-fill'})), el('span', {id: 'u-pct'})),
+        el('div', {class: 'l-summary', id: 'l-summary', hidden: true}),
+        el('div', {class: 'w-status', id: 'u-status', text: 'Waiting for the agent…'})));
+    }
+
+    function renderSummary(info) {
+      const box = $('#l-summary');
+      if (!box) return;
+      const imp = info.imported || {};
+      const run = info.run || 'r1';
+      const count = info.count ?? imp.kept ?? 0;
+      const repaired = info.repaired ?? imp.repaired ?? 0;
+      const classes = info.classes || imp.classes || null;
+      const metaParts = [
+        imp.name || null,
+        imp.format ? String(imp.format).toUpperCase() : null,
+        imp.crs || null,
+      ].filter(Boolean);
+      const badges = [
+        el('span', {class: 'w-pill done', text: run}),
+        el('span', {class: 'w-pill', text: plural(count, 'object')}),
+      ];
+      if (repaired > 0) {
+        badges.push(el('span', {class: 'w-pill partial', text: `${repaired} repaired`}));
+      }
+      if (imp.outside > 0) {
+        badges.push(el('span', {class: 'w-pill', text: `${imp.outside} outside image`}));
+      }
+      const rows = [
+        el('div', {class: 'l-row'}, ...badges),
+        metaParts.length ? el('div', {class: 'w-sub', text: metaParts.join(' · ')}) : null,
+      ];
+      if (classes && typeof classes === 'object' && Object.keys(classes).length) {
+        const classText = Object.entries(classes).map(([k, v]) => `${k} (${v})`).join(', ');
+        rows.push(el('div', {class: 'l-classes', text: `Classes: ${classText}`}));
+      }
+      box.replaceChildren(...rows.filter(Boolean));
+      box.hidden = false;
+    }
+
+    function readyMessage(info, fileName) {
+      const imp = info.imported || {};
+      const run = info.run || 'r1';
+      const count = info.count ?? imp.kept ?? 0;
+      const repaired = info.repaired ?? imp.repaired ?? 0;
+      const classes = info.classes || imp.classes || null;
+      const parts = [`I imported ${fileName || imp.name || 'the layer'} into session ${handle || sid || ''} as ${run} (${plural(count, 'object')}`];
+      if (imp.format) parts[0] += `, ${imp.format}`;
+      if (repaired > 0) parts[0] += `, ${repaired} repaired`;
+      parts[0] += ').';
+      if (classes && typeof classes === 'object' && Object.keys(classes).length) {
+        parts.push(`Classes: ${Object.entries(classes).map(([k, v]) => `${k}: ${v}`).join(', ')}.`);
+      }
+      parts.push(`Ready to polish ${run}.`);
+      return parts.join(' ');
+    }
+
+    async function finishImport(info, fileName) {
+      finished = true;
+      $('#u-drop').hidden = true;
+      $('#u-progress').hidden = true;
+      renderSummary(info);
+      const run = info.run || 'r1';
+      const count = info.count ?? 0;
+      const got = `Imported as ${run} (${plural(count, 'object')}).`;
+      if (!fileName) { say(got, 'ok'); return; }
+      const text = readyMessage(info, fileName);
+      try {
+        await host.request('ui/update-model-context', {content: [{type: 'text', text}]});
+      } catch (_) { /* host may not support model context updates */ }
+      try {
+        const r = await host.request('ui/message', {role: 'user', content: [{type: 'text', text}]});
+        if (r && r.isError) throw new Error('refused');
+        say(`${got} ${/claude/i.test((W.hostInfo || {}).name || '') ? 'The message is in the chat box: press Send.'
+          : 'The agent has been told.'}`, 'ok');
+      } catch (_) {
+        say(`${got} Tell the agent in the chat that ${run} is ready.`, 'ok');
+      }
+    }
+
+    async function show() {
+      build();
+      const d = W.data, s = W.shown || {};
+      if (!d) return;
+      if (d.error) { say(`The tool failed: ${d.error}`, 'error'); return; }
+      sid = s.sid || sidOf() || null;
+      handle = s.handle || d.sid || null;
+      if (handle) {
+        const pill = $('#l-session');
+        pill.textContent = handle;
+        pill.hidden = false;
+      }
+      token = s.upload || d.upload || null;
+      if (!token) {
+        // Immediate import (processing/url/file/content)
+        if (d.run) {
+          renderSummary(d);
+          say(`Imported as ${d.run} (${plural(d.count ?? 0, 'object')}).`, 'ok');
+        } else {
+          say('Layer import ready.', 'ok');
+        }
+        return;
+      }
+      uploadUrl = s.upload_url || d.upload_url || (sid ? `${BASE}/agent/${enc(sid)}/layers/upload/${enc(token)}` : null);
+      maxBytes = s.max_bytes || (d.limits && d.limits.max_file_bytes) || 64 * (1 << 20);
+      $('#u-sub').textContent = `GeoJSON, GeoPackage, or zipped Shapefile · up to ${fmtBytes(maxBytes)}`;
+      if (checked) return;
+      checked = true;
+      let status = d;
+      if (uploadUrl) {
+        try { status = await fetchJSON(`${uploadUrl}/status`); } catch (_) { /* use initial result */ }
+      }
+      if (status.state === 'ready' && status.run) { finishImport(status, null); return; }
+      if (status.state === 'expired') { say('This upload link has expired; ask the agent for a new one.', 'error'); return; }
+      $('#u-drop').hidden = false;
+      const hints = [];
+      if (s.classes && s.classes.length) hints.push(`keeping classes: ${s.classes.join(', ')}`);
+      if (s.label) hints.push(`default label: ${s.label}`);
+      say(status.state === 'failed' ? `${status.error || 'Import failed.'} Drop another file to try again.`
+        : hints.length ? `Ready (${hints.join('; ')}).` : 'Drop a layer file or click Choose a file.');
+    }
+
+    function send(file) {
+      if (busy || finished || !file || !token || !uploadUrl) return;
+      if (!LAYER_EXT.test(file.name)) {
+        say(`${file.name} is not a supported layer file (.geojson, .gpkg, or zipped .shp).`, 'error');
+        return;
+      }
+      if (maxBytes && file.size > maxBytes) {
+        say(`${file.name} is ${fmtBytes(file.size)}; the limit is ${fmtBytes(maxBytes)}.`, 'error');
+        return;
+      }
+      busy = true;
+      $('#u-drop').hidden = true;
+      $('#l-summary').hidden = true;
+      $('#u-progress').hidden = false;
+      $('#u-fill').style.width = '0%';
+      $('#u-pct').textContent = '0%';
+      say(`Uploading ${file.name} (${fmtBytes(file.size)})…`);
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', `${uploadUrl}?name=${enc(file.name)}`);
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        const pct = Math.round(100 * e.loaded / e.total);
+        $('#u-fill').style.width = `${pct}%`;
+        $('#u-pct').textContent = e.loaded === e.total ? 'importing…' : `${pct}%`;
+      };
+      const failed = (text) => {
+        busy = false;
+        $('#u-progress').hidden = true;
+        $('#u-drop').hidden = false;
+        say(text, 'error');
+      };
+      xhr.onload = () => {
+        let body = {};
+        try { body = JSON.parse(xhr.responseText); } catch (_) { /* not JSON */ }
+        if (xhr.status === 201 && body.state === 'ready') { finishImport(body, file.name); return; }
+        failed(body.detail || body.error || `The import failed (HTTP ${xhr.status}).`);
+      };
+      xhr.onerror = () => failed('The upload failed: no answer from the server.');
+      xhr.send(file);
     }
 
     return {show};

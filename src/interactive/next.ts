@@ -102,6 +102,8 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		`Label EVERY point 1..N as in/out/unsure from the crosshair crops, then call audit-points(sid, run="${str(v.run)}", audit="${str(v.audit)}", labels={"1":"in",...}).`,
 	"polish-layer": () =>
 		'Polish: review-queue(by="anomalies") -> batch edit(...) -> review-queue(by="miss_hotspots") if misses remain -> random sheet & audit -> finish.',
+	"import-layer-send": () =>
+		"in claude.ai and ChatGPT the user drops a .geojson, .gpkg, or zipped .shp onto the card (or sends it to upload_url via curl); once uploaded, inspect the new run with view/review-queue",
 	"save-layer-state": (v) =>
 		`Import running: poll layer-status(sid, workflow=${str(v.workflow)}) until OK.`,
 	finish: (v) =>

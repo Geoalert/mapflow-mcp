@@ -869,3 +869,81 @@ test("card page includes scoped feedback toggle, shift-drag multi-select, and re
 	expect(html).toContain("box_px");
 	expect(html).toContain("boxZoom: false");
 });
+
+test("import-layer opens drop-zone card with no source and forwards ChatGPT file attachment", async () => {
+	answer = (u, init) => {
+		if (u.pathname !== "/api/agent/v2/sessions/s4/layers") return undefined;
+		const body = init?.body ? JSON.parse(String(init.body)) : {};
+		if (body.file) {
+			return envelope({
+				run: "r1",
+				status: "ready",
+				count: 2,
+				next: { step: "polish-layer" },
+			});
+		}
+		return envelope(
+			{
+				upload: "tok123",
+				state: "waiting",
+				sid: "s4",
+				upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+				limits: { max_file_bytes: 67108864, max_features: 50000, formats: ["geojson", "gpkg", "zip"] },
+				next: { step: "import-layer-send" },
+			},
+			{
+				card: {
+					tool: "import-layer",
+					sid: "S123",
+					handle: "s4",
+					upload: "tok123",
+					upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+					state: "waiting",
+					max_bytes: 67108864,
+					key: "k",
+				},
+			},
+		);
+	};
+	const c = await connect();
+	const drop = await c.callTool({
+		name: "import-layer",
+		arguments: { sid: "s4" },
+	});
+	expect(drop.isError).toBeFalsy();
+	expect(JSON.parse(text(drop)).next).toContain(".geojson");
+	expect(drop._meta).toEqual({
+		"mapflow-interactive/widget": {
+			tool: "import-layer",
+			sid: "S123",
+			handle: "s4",
+			upload: "tok123",
+			upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+			state: "waiting",
+			max_bytes: 67108864,
+			key: "k",
+		},
+	});
+	const attached = await c.callTool({
+		name: "import-layer",
+		arguments: {
+			sid: "s4",
+			file: {
+				download_url: "https://files.oaiusercontent.com/abc/crowns.geojson",
+				file_id: "file-abc",
+				file_name: "crowns.geojson",
+			},
+		},
+	});
+	expect(attached.isError).toBeFalsy();
+	expect(JSON.parse(text(attached)).run).toBe("r1");
+	const lastCall = seen.filter((s) => s.url.origin === APP).at(-1) as Seen;
+	expect(lastCall.body).toEqual({
+		file: {
+			download_url: "https://files.oaiusercontent.com/abc/crowns.geojson",
+			file_id: "file-abc",
+			file_name: "crowns.geojson",
+		},
+		note: "",
+	});
+});
