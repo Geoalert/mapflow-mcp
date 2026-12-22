@@ -255,18 +255,20 @@
     try { return JSON.parse(text.text); } catch (_) { return result.isError ? {error: text.text} : {}; }
   }
 
-  // The run the map shows: the one clicked, else the card's own (start-session follows the latest run, finish the
-  // finished one).
+  // The run the map shows: the one clicked, else the card's own (following pending edits based on it;
+  // start-session follows the latest run, finish the finished one).
   function shownRun() {
     const runs = (W.state && W.state.runs) || [];
     if (!runs.length) return null;
     const find = (id) => runs.find((r) => r.run === id);
+    const pendingRun = W.state && W.state.pending ? find(W.state.pending.run) : null;
     if (W.picked && find(W.picked)) return find(W.picked);
     if (W.tool === 'finish') {
       const f = W.state.finished;
       return find(W.run) || (f && find(f.run)) || runs[runs.length - 1];
     }
     if ((W.tool === 'run' || W.tool === 'run-mapflow-model' || W.tool === 'import-layer') && W.run) {
+      if (pendingRun && W.state.pending.base === W.run) return pendingRun;
       return find(W.run) || runs[runs.length - 1];
     }
     return runs[runs.length - 1];
@@ -322,7 +324,7 @@
 
   const CLASS_PALETTE = ['#46eb64', '#4cc9f0', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#84cc16',
                          '#38bdf8', '#e879f9'];
-  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), outlineMeta = new Map(), imageBounds = null, imageWidth = 0;
+  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), outlineMeta = new Map(), runDetections = [], imageBounds = null, imageWidth = 0;
   let regionMode = false, suppressClickUntil = 0;
   const qa = {
     colorBy: 'status',
@@ -633,7 +635,7 @@
     }
     container.addEventListener('mouseleave', hideTooltip);
     layers = {aoi: L.layerGroup().addTo(map), removed: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map),
-              examples: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map)};
+              examples: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), wand: L.layerGroup().addTo(map)};
 
     // Shift-drag box multi-select & Region box drag-to-draw on the Leaflet map
     let dragKind = null, dragStart = null, dragLast = null, dragRect = null;
@@ -690,6 +692,7 @@
           styleMarked();
           renderDraft();
           renderMarks();
+          micro.updateBar();
         }
       } else if (kind === 'region') {
         const cx0 = Math.round(Math.max(0, Math.min(info.width, bx0)) * 10) / 10;
@@ -714,6 +717,7 @@
       if (regionMode || Date.now() < suppressClickUntil) return;
       const [x, y] = project(e.latlng);
       if (x < 0 || y < 0 || x > info.width || y > info.height) return;
+      if (micro.wandMode) { micro.previewWand(Math.round(x), Math.round(y)); return; }
       toggleDraftPoint(Math.round(x), Math.round(y));
     });
   }
@@ -770,14 +774,17 @@
       layers.removed.clearLayers();
       outlines = new Map();
       outlineMeta = new Map();
+      runDetections = [];
       qa.runData = null;
       qa.diffCounts = {added: 0, removed: 0, unchanged: 0};
       runKey = '';
+      micro.onDetectionsLoaded(null, []);
       updateQaButtons();
       updateLegend();
       return;
     }
-    const key = `${run.run}|${run.status}|${run.count}|${run.tiles_done}`;
+    const pendingEdits = W.state && W.state.pending ? W.state.pending.edits : 0;
+    const key = `${run.run}|${run.status}|${run.count}|${run.tiles_done}|${pendingEdits}`;
     if (key === runKey) return;
     runKey = key;
     let data;
@@ -791,6 +798,7 @@
     layers.removed.clearLayers();
     outlines = new Map();
     outlineMeta = new Map();
+    runDetections = data.detections || [];
     draft.dets = [];
     hideTooltip();
     for (const d of (data.removed || [])) {
@@ -802,25 +810,34 @@
       layer.on('mouseout', hideTooltip);
       layer.addTo(layers.removed);
     }
-    for (const d of data.detections) {
-      const options = {...styleForDetection(d), bubblingMouseEvents: false};
-      const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
-      layer.on('click', () => { if (!regionMode && Date.now() >= suppressClickUntil) toggleDraftDet(d.id); });
-      layer.on('mouseover', (e) => showTooltip(d, false, e));
-      layer.on('mousemove', (e) => showTooltip(d, false, e));
-      layer.on('mouseout', hideTooltip);
-      layer.addTo(layers.runs);
-      outlines.set(d.id, {layer, det: d});
-      if (Array.isArray(d.box) && d.box.length === 4) {
-        outlineMeta.set(d.id, {box: d.box, center: [(d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2]});
-      }
+    for (const d of runDetections) {
+      addOutlineLayer(d);
     }
+    micro.onDetectionsLoaded(run, runDetections);
     syncLayerVisibility();
     styleMarked();
     renderDraft();
     renderMarks();
     updateQaButtons();
     updateLegend();
+  }
+
+  function addOutlineLayer(d) {
+    const options = {...styleForDetection(d), opacity: 1, bubblingMouseEvents: false};
+    const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
+    layer.on('click', () => {
+      if (micro.wandMode || regionMode || Date.now() < suppressClickUntil) return;
+      toggleDraftDet(d.id);
+    });
+    layer.on('mouseover', (e) => showTooltip(d, false, e));
+    layer.on('mousemove', (e) => showTooltip(d, false, e));
+    layer.on('mouseout', hideTooltip);
+    layer.addTo(layers.runs);
+    outlines.set(d.id, {layer, det: d});
+    if (Array.isArray(d.box) && d.box.length === 4) {
+      outlineMeta.set(d.id, {box: d.box, center: [(d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2]});
+    }
+    return layer;
   }
 
   // --- Marks: click points + multi-select objects with free-form feedback -------------
@@ -843,6 +860,7 @@
     styleMarked();
     renderDraft();
     renderMarks();
+    micro.updateBar();
   }
 
   function toggleDraftPoint(x, y) {
@@ -869,22 +887,29 @@
     styleMarked();
     renderDraft();
     renderMarks();
+    micro.updateBar();
   }
 
   function styleMarked() {
     const selectedSet = new Set(draft.dets);
+    const droppedSet = micro.filterDroppedSet();
+    const activeSuspect = micro.activeSuspectId();
     for (const [id, entry] of outlines) {
       const {layer, det} = entry;
       if (selectedSet.has(id)) {
-        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.34});
+        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.34, opacity: 1});
+      } else if (activeSuspect && activeSuspect === id) {
+        layer.setStyle({color: ORANGE, weight: 4, dashArray: null, fillColor: ORANGE, fillOpacity: 0.30, opacity: 1});
+      } else if (droppedSet.has(id)) {
+        layer.setStyle({color: RED, weight: 1.5, dashArray: '4 4', fillColor: RED, fillOpacity: 0.10, opacity: 0.45});
       } else {
         const m = markOf(id);
         if (m && m.kind === 'wrong') {
-          layer.setStyle({color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25});
+          layer.setStyle({color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25, opacity: 1});
         } else if (m && m.kind === 'objects') {
-          layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22});
+          layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22, opacity: 1});
         } else {
-          layer.setStyle(styleForDetection(det));
+          layer.setStyle({...styleForDetection(det), opacity: 1});
         }
       }
     }
@@ -1151,7 +1176,458 @@
     renderMarks();
   }
 
-  // --- add-image: the upload link's file picker, in the chat --------------------------
+  // --- Direct Zero-LLM-Latency Micro-Edits (delete, undo, wand, Keep sliders, Suspects) ---
+  //
+  // Calls `/agent/<sid>/micro-edit/*` directly (gated by card key `k` on platform; falls back to
+  // MCP `tools/call` `card-*` app-only RPCs if needed). Shares the exact `session.data["pending"]`
+  // state with the agent with 0 LLM tokens spent.
+
+  const micro = (() => {
+    let busy = false;
+    let wandMode = false;
+    let wandPreview = null; // {preview_id, box, outline, area_px, area_m2, point_px}
+    let keepOpen = false;
+    let suspectsOpen = false;
+    let minScore = 0;
+    let minArea = 0;
+    let areaUnit = 'px²';
+    let areaMax = 100;
+    let hasScores = false;
+    let suspects = []; // [{id, reason, det}]
+    let suspectIdx = 0;
+    const dismissedSuspects = new Set();
+    let pendingState = null; // {run, base, edits, user_edits, count}
+
+    function detArea(d) {
+      if (d.area_m2 !== null && d.area_m2 !== undefined) return d.area_m2;
+      if (d.area_px !== null && d.area_px !== undefined) return d.area_px;
+      if (d.box && d.box.length === 4) return Math.max(0, (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]));
+      return 0;
+    }
+
+    async function rpc(action, payload) {
+      const directUrl = `${BASE}/agent/${enc(W.sid)}/micro-edit/${action}`;
+      try {
+        return await fetchJSON(directUrl, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        // Fallback to MCP Apps visibility:["app"] tools/call when direct card-key route isn't available.
+        if (W.capabilities && host) {
+          try {
+            const r = await host.request('tools/call', {name: `card-${action}`, arguments: {sid: W.sid, ...payload}}, CALL_MS);
+            const data = callData(r);
+            if (!data.error) return data;
+          } catch (_) { /* keep original error */ }
+        }
+        throw err;
+      }
+    }
+
+    function notifyPendingContext(summaryText) {
+      if (!W.state) return;
+      const handle = W.state.handle || 'this session';
+      const p = pendingState;
+      const text = p && p.edits > 0
+        ? `On the card of session ${handle}, the user directly staged ${p.edits} pending edit(s) (${p.count} objects now; ${summaryText}). `
+          + 'These edits are already in session pending edits — inspect with get-session / get-pending-edits and build on them without redoing them.'
+        : `On the card of session ${handle}, ${summaryText}.`;
+      host.request('ui/update-model-context', {content: [{type: 'text', text}]}).catch(() => {});
+    }
+
+    function computeSuspects() {
+      if (!runDetections.length) { suspects = []; suspectIdx = 0; return; }
+      const areas = runDetections.map(detArea).filter((a) => a > 0).sort((a, b) => a - b);
+      const med = areas.length ? areas[Math.floor(areas.length / 2)] : 0;
+      const found = [];
+      for (const d of runDetections) {
+        if (dismissedSuspects.has(d.id)) continue;
+        const a = detArea(d);
+        const reasons = [];
+        let rank = 0;
+        if (d.anomaly_tag && d.anomaly_score !== null && d.anomaly_score !== undefined) {
+          reasons.push(`[${d.anomaly_tag}]`);
+          rank += 4 + Number(d.anomaly_score);
+        }
+        if (d.score !== null && d.score !== undefined && d.score < 0.5) {
+          reasons.push(`low score (${fmt(d.score, 2)})`);
+          rank += 3 + (0.5 - d.score) * 4;
+        }
+        if (med > 0 && a > 2.2 * med) {
+          reasons.push(`oversized (${(a / med).toFixed(1)}× median)`);
+          rank += 2 + Math.min(3, a / med - 2.2);
+        } else if (med > 0 && a < 0.25 * med) {
+          reasons.push(`tiny (${(a / med).toFixed(2)}× median)`);
+          rank += 1.5;
+        }
+        if (reasons.length) found.push({id: d.id, reason: reasons.join(', '), det: d, rank});
+      }
+      found.sort((a, b) => b.rank - a.rank);
+      suspects = found;
+      if (suspectIdx >= suspects.length) suspectIdx = Math.max(0, suspects.length - 1);
+    }
+
+    function filterDroppedIds() {
+      if (!keepOpen || (minScore <= 0 && minArea <= 0)) return [];
+      const out = [];
+      for (const d of runDetections) {
+        const failScore = hasScores && minScore > 0 && d.score !== null && d.score !== undefined && d.score < minScore;
+        const failArea = minArea > 0 && detArea(d) < minArea;
+        if (failScore || failArea) out.push(d.id);
+      }
+      return out;
+    }
+
+    function filterDroppedSet() {
+      return new Set(filterDroppedIds());
+    }
+
+    function activeSuspectId() {
+      if (!suspectsOpen || !suspects.length) return null;
+      return suspects[suspectIdx] ? suspects[suspectIdx].id : null;
+    }
+
+    function focusActiveSuspect() {
+      const id = activeSuspectId();
+      if (!id || !map) return;
+      const entry = outlines.get(id);
+      const layer = entry && (entry.layer || entry);
+      if (layer && layer.getBounds) {
+        autoFit = false;
+        map.fitBounds(layer.getBounds().pad(1.5), {maxZoom: Z + 1, animate: false});
+      }
+    }
+
+    function clearWandPreview() {
+      wandPreview = null;
+      if (layers && layers.wand) layers.wand.clearLayers();
+      renderWandBar();
+    }
+
+    function setWandMode(on) {
+      wandMode = !!on;
+      if (!wandMode) clearWandPreview();
+      if (map) map.getContainer().classList.toggle('wand-mode', wandMode);
+      const btn = $('#w-me-wand');
+      if (btn) btn.classList.toggle('active', wandMode);
+      updateLegend(shownRun());
+      renderWandBar();
+    }
+
+    function renderWandBar() {
+      const panel = $('#w-wand-panel');
+      if (!panel) return;
+      panel.hidden = !wandMode && !wandPreview;
+      if (panel.hidden) return;
+      const sum = $('#w-wand-summary');
+      const acc = $('#w-wand-accept');
+      const can = $('#w-wand-cancel');
+      if (wandPreview) {
+        const areaStr = wandPreview.area_m2 !== undefined ? `${fmt(wandPreview.area_m2, 1)} m²`
+          : `${Math.round(wandPreview.area_px || 0)} px²`;
+        sum.replaceChildren('Wand preview ', el('b', {text: wandPreview.preview_id}), ` · ${areaStr} at ${px(wandPreview.point_px)}`);
+        acc.disabled = busy;
+        acc.hidden = false;
+        can.textContent = 'Discard';
+      } else {
+        sum.textContent = 'Wand mode active: click any missed object on the map to preview its outline.';
+        acc.hidden = true;
+        can.textContent = 'Exit wand';
+      }
+    }
+
+    function renderKeepPanel() {
+      const panel = $('#w-keep-panel');
+      if (!panel) return;
+      panel.hidden = !keepOpen;
+      const btn = $('#w-me-filter-toggle');
+      if (btn) btn.classList.toggle('active', keepOpen);
+      if (!keepOpen) return;
+      const scoreWrap = $('#w-keep-score-wrap');
+      if (scoreWrap) scoreWrap.hidden = !hasScores;
+      const scoreInp = $('#w-keep-score');
+      const areaInp = $('#w-keep-area');
+      if (scoreInp) scoreInp.value = String(minScore);
+      if (areaInp) {
+        areaInp.max = String(areaMax);
+        areaInp.step = String(areaMax > 50 ? 1 : 0.1);
+        areaInp.value = String(minArea);
+      }
+      const scoreVal = $('#w-keep-score-val');
+      if (scoreVal) scoreVal.textContent = fmt(minScore, 2);
+      const areaVal = $('#w-keep-area-val');
+      if (areaVal) areaVal.textContent = `${minArea > 0 ? (areaMax > 50 ? Math.round(minArea) : fmt(minArea, 1)) : 0} ${areaUnit}`;
+      const dropped = filterDroppedIds();
+      const kept = runDetections.length - dropped.length;
+      const sum = $('#w-keep-summary');
+      if (sum) sum.replaceChildren('Keeping ', el('b', {text: `${kept} / ${runDetections.length}`}), ` (drop ${dropped.length})`);
+      const applyBtn = $('#w-keep-apply');
+      if (applyBtn) {
+        applyBtn.disabled = busy || dropped.length === 0;
+        applyBtn.textContent = dropped.length ? `Apply filter (−${dropped.length})` : 'Apply filter';
+      }
+    }
+
+    function renderSuspectsPanel() {
+      const panel = $('#w-suspects-panel');
+      const toggle = $('#w-me-suspects-toggle');
+      if (toggle) {
+        toggle.classList.toggle('active', suspectsOpen);
+        toggle.textContent = suspects.length ? `Suspects (${suspects.length})` : 'Suspects (0)';
+        toggle.disabled = runDetections.length === 0;
+      }
+      if (!panel) return;
+      panel.hidden = !suspectsOpen;
+      if (!suspectsOpen) return;
+      const sum = $('#w-sus-summary');
+      const okBtn = $('#w-sus-ok'), delBtn = $('#w-sus-delete'), prevBtn = $('#w-sus-prev'), nextBtn = $('#w-sus-next');
+      if (!suspects.length) {
+        sum.textContent = 'No oversized, tiny, or low-score suspects remaining.';
+        okBtn.disabled = delBtn.disabled = prevBtn.disabled = nextBtn.disabled = true;
+        return;
+      }
+      const cur = suspects[suspectIdx];
+      sum.replaceChildren(el('b', {text: `${suspectIdx + 1} / ${suspects.length}`}), ` · ${cur.id} · ${cur.reason}`);
+      okBtn.disabled = delBtn.disabled = busy;
+      prevBtn.disabled = nextBtn.disabled = suspects.length <= 1;
+    }
+
+    function updateBar() {
+      const bar = $('#w-microbar');
+      if (!bar) return;
+      const hasRun = !!shownRun();
+      bar.hidden = !hasRun;
+      if (!hasRun) return;
+      const delBtn = $('#w-me-delete');
+      if (delBtn) {
+        delBtn.disabled = busy || draft.dets.length === 0;
+        delBtn.textContent = draft.dets.length ? `Delete (${draft.dets.length})` : 'Delete';
+      }
+      const undoBtn = $('#w-me-undo');
+      const edits = pendingState ? (pendingState.edits || 0) : 0;
+      if (undoBtn) {
+        undoBtn.disabled = busy || edits === 0;
+        undoBtn.textContent = edits ? `Undo (${edits})` : 'Undo';
+      }
+      const badge = $('#w-me-badge');
+      if (badge) {
+        badge.hidden = edits === 0;
+        badge.textContent = `${plural(edits, 'pending edit')} · 0 tokens`;
+      }
+      renderSuspectsPanel();
+      renderKeepPanel();
+      renderWandBar();
+    }
+
+    async function doDelete(ids, note = '') {
+      if (busy || !ids || !ids.length) return;
+      busy = true;
+      updateBar();
+      const t0 = performance.now();
+      try {
+        const run = shownRun();
+        const res = await rpc('delete', {ids, run: run ? run.run : undefined, note});
+        const ms = Math.round(performance.now() - t0);
+        const gone = new Set(res.deleted || ids);
+        for (const id of gone) {
+          const entry = outlines.get(id);
+          const layer = entry && (entry.layer || entry);
+          if (layer) { layers.runs.removeLayer(layer); outlines.delete(id); outlineMeta.delete(id); }
+        }
+        runDetections = runDetections.filter((d) => !gone.has(d.id));
+        draft.dets = draft.dets.filter((id) => !gone.has(id));
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (res.pending) W.picked = res.pending;
+        if (W.state) {
+          W.state.pending = pendingState;
+          if (run) {
+            run.count = res.count;
+            if (res.pending) run.run = res.pending;
+          }
+          runKey = `${res.pending || (run && run.run)}|pending|${res.count}|${(run && run.tiles_done) || 0}|${res.edits}`;
+        }
+        computeSuspects();
+        styleMarked();
+        renderDraft();
+        renderMarks();
+        updateLegend(shownRun());
+        if (W.state) renderRun(shownRun());
+        if (suspectsOpen) focusActiveSuspect();
+        status(`Deleted ${gone.size} in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`deleted ${gone.size} object(s)`);
+      } catch (e) {
+        status(`Delete failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    async function doUndo() {
+      if (busy) return;
+      busy = true;
+      updateBar();
+      const t0 = performance.now();
+      try {
+        const res = await rpc('undo', {n: 1});
+        const ms = Math.round(performance.now() - t0);
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (W.state) W.state.pending = pendingState;
+        runKey = '';
+        W.state = await fetchJSON(`${BASE}/agent/${enc(W.sid)}/state`);
+        render();
+        status(`Undid last edit in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`undid last edit (${res.count} objects now)`);
+      } catch (e) {
+        status(`Undo failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    async function previewWand(x, y) {
+      if (busy) return;
+      busy = true;
+      renderWandBar();
+      status('Running wand preview…');
+      const t0 = performance.now();
+      try {
+        const res = await rpc('wand-preview', {x, y});
+        const ms = Math.round(performance.now() - t0);
+        wandPreview = res;
+        layers.wand.clearLayers();
+        const opts = {color: CYAN, weight: 3, dashArray: '6 4', fillColor: CYAN, fillOpacity: 0.25, interactive: false};
+        if (res.outline) L.polygon(rings(res.outline), opts).addTo(layers.wand);
+        else if (res.box) L.rectangle(boxBounds(res.box), opts).addTo(layers.wand);
+        status(`Wand preview ready in ${ms} ms (0 LLM tokens).`);
+      } catch (e) {
+        status(`Wand preview failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        renderWandBar();
+      }
+    }
+
+    async function acceptWand() {
+      if (busy || !wandPreview) return;
+      busy = true;
+      renderWandBar();
+      const t0 = performance.now();
+      try {
+        const run = shownRun();
+        const res = await rpc('wand-accept', {previewId: wandPreview.preview_id, run: run ? run.run : undefined});
+        const ms = Math.round(performance.now() - t0);
+        const det = res.added;
+        if (det) {
+          runDetections.push(det);
+          addOutlineLayer(det);
+        }
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (res.pending) W.picked = res.pending;
+        if (W.state) {
+          W.state.pending = pendingState;
+          if (run) {
+            run.count = res.count;
+            if (res.pending) run.run = res.pending;
+          }
+          runKey = `${res.pending || (run && run.run)}|pending|${res.count}|${(run && run.tiles_done) || 0}|${res.edits}`;
+        }
+        clearWandPreview();
+        computeSuspects();
+        styleMarked();
+        updateLegend(shownRun());
+        if (W.state) renderRun(shownRun());
+        status(`Added ${det ? det.id : 'object'} via wand in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`added ${det ? det.id : '1 object'} via wand`);
+      } catch (e) {
+        status(`Wand accept failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    function onDetectionsLoaded(run, dets) {
+      hasScores = dets.some((d) => d.score !== null && d.score !== undefined);
+      const hasM2 = dets.some((d) => d.area_m2 !== null && d.area_m2 !== undefined);
+      areaUnit = hasM2 ? 'm²' : 'px²';
+      const areas = dets.map(detArea).filter((a) => a > 0).sort((a, b) => a - b);
+      areaMax = areas.length ? Math.max(1, Math.ceil(areas[Math.min(areas.length - 1, Math.floor(areas.length * 0.95))])) : 100;
+      if (minArea > areaMax) minArea = 0;
+      computeSuspects();
+      updateBar();
+    }
+
+    function syncState(state) {
+      pendingState = (state && state.pending) || null;
+      updateBar();
+    }
+
+    return {
+      get wandMode() { return wandMode; },
+      filterDroppedSet,
+      activeSuspectId,
+      onDetectionsLoaded,
+      syncState,
+      updateBar,
+      setWandMode,
+      previewWand,
+      acceptWand,
+      cancelWand() { if (wandPreview) clearWandPreview(); else setWandMode(false); },
+      deleteSelected() { doDelete([...draft.dets], 'card delete'); },
+      undo: doUndo,
+      toggleKeep() {
+        keepOpen = !keepOpen;
+        if (!keepOpen) { minScore = 0; minArea = 0; }
+        styleMarked();
+        renderKeepPanel();
+      },
+      setMinScore(v) { minScore = Number(v) || 0; styleMarked(); renderKeepPanel(); },
+      setMinArea(v) { minArea = Number(v) || 0; styleMarked(); renderKeepPanel(); },
+      resetKeep() { minScore = 0; minArea = 0; styleMarked(); renderKeepPanel(); },
+      async applyKeep() {
+        const ids = filterDroppedIds();
+        if (!ids.length) return;
+        const note = `keep filter${minScore > 0 ? ` score>=${fmt(minScore, 2)}` : ''}${minArea > 0 ? ` area>=${minArea}${areaUnit}` : ''}`;
+        await doDelete(ids, note);
+        minScore = 0;
+        minArea = 0;
+        styleMarked();
+        renderKeepPanel();
+      },
+      toggleSuspects() {
+        suspectsOpen = !suspectsOpen;
+        computeSuspects();
+        styleMarked();
+        renderSuspectsPanel();
+        if (suspectsOpen) focusActiveSuspect();
+      },
+      suspectOk() {
+        const id = activeSuspectId();
+        if (!id) return;
+        dismissedSuspects.add(id);
+        computeSuspects();
+        styleMarked();
+        renderSuspectsPanel();
+        if (suspectsOpen) focusActiveSuspect();
+      },
+      async suspectDelete() {
+        const id = activeSuspectId();
+        if (!id) return;
+        await doDelete([id], 'suspect delete');
+      },
+      suspectStep(delta) {
+        if (!suspects.length) return;
+        suspectIdx = (suspectIdx + delta + suspects.length) % suspects.length;
+        styleMarked();
+        renderSuspectsPanel();
+        focusActiveSuspect();
+      },
+    };
+  })();
   //
   // Without a source, add-image answers an upload link: the card PUTs the file the user picks or drops to it (CORS lets
   // the sandbox, as on the link's own page), shows the progress, and then hands the chat a message saying what came in
@@ -2098,6 +2574,7 @@
     ensureMap(s.image_info);
     renderQaBar(run);
     renderRun(run);
+    micro.syncState(s);
     renderFinished(run);
     renderMarks();
     if (map) {
@@ -2222,6 +2699,55 @@
         el('div', {class: 'w-tooltip', id: 'w-tooltip', hidden: true}),
         el('div', {class: 'w-legend', id: 'w-legend', hidden: true})),
       el('div', {class: 'w-run', id: 'w-run'}),
+      el('div', {class: 'w-microbar', id: 'w-microbar', hidden: true},
+        el('button', {type: 'button', class: 'w-button danger', id: 'w-me-delete', text: 'Delete', disabled: true,
+                      title: 'Instantly delete selected outlines (0 LLM tokens)', onclick: () => micro.deleteSelected()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-wand', text: 'Wand +',
+                      title: 'Click a missed object on the map to outline & add directly',
+                      onclick: () => micro.setWandMode(!micro.wandMode)}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-undo', text: 'Undo', disabled: true,
+                      title: 'Instantly undo last edit batch', onclick: () => micro.undo()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-filter-toggle', text: 'Keep filter',
+                      title: 'Live min-score & min-area filter sliders', onclick: () => micro.toggleKeep()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-suspects-toggle', text: 'Suspects (0)',
+                      title: 'Step through oversized, tiny, or low-score outlines', onclick: () => micro.toggleSuspects()}),
+        el('span', {class: 'w-me-badge', id: 'w-me-badge', hidden: true})),
+      el('div', {class: 'w-me-panel', id: 'w-wand-panel', hidden: true},
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-wand-summary'}),
+          el('button', {type: 'button', class: 'w-button ok', id: 'w-wand-accept', text: 'Accept', hidden: true,
+                        onclick: () => micro.acceptWand()}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-wand-cancel', text: 'Exit wand',
+                        onclick: () => micro.cancelWand()}))),
+      el('div', {class: 'w-me-panel', id: 'w-keep-panel', hidden: true},
+        el('div', {class: 'w-keep-grid'},
+          el('div', {class: 'w-keep-field', id: 'w-keep-score-wrap'},
+            el('label', {for: 'w-keep-score', text: 'Min score'}),
+            el('input', {type: 'range', id: 'w-keep-score', min: '0', max: '0.95', step: '0.01', value: '0',
+                         oninput: (e) => micro.setMinScore(e.target.value)}),
+            el('span', {class: 'w-keep-val', id: 'w-keep-score-val', text: '0.00'})),
+          el('div', {class: 'w-keep-field'},
+            el('label', {for: 'w-keep-area', text: 'Min area'}),
+            el('input', {type: 'range', id: 'w-keep-area', min: '0', max: '100', step: '1', value: '0',
+                         oninput: (e) => micro.setMinArea(e.target.value)}),
+            el('span', {class: 'w-keep-val', id: 'w-keep-area-val', text: '0 px²'}))),
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-keep-summary'}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-keep-reset', text: 'Reset',
+                        onclick: () => micro.resetKeep()}),
+          el('button', {type: 'button', class: 'w-button primary', id: 'w-keep-apply', text: 'Apply filter',
+                        disabled: true, onclick: () => micro.applyKeep()}))),
+      el('div', {class: 'w-me-panel', id: 'w-suspects-panel', hidden: true},
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-sus-summary'}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-sus-prev', text: '←',
+                        onclick: () => micro.suspectStep(-1)}),
+          el('button', {type: 'button', class: 'w-button ok', id: 'w-sus-ok', text: 'OK',
+                        onclick: () => micro.suspectOk()}),
+          el('button', {type: 'button', class: 'w-button danger', id: 'w-sus-delete', text: 'Delete',
+                        onclick: () => micro.suspectDelete()}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-sus-next', text: 'Next →',
+                        onclick: () => micro.suspectStep(1)}))),
       el('div', {class: 'w-finished', id: 'w-finished', hidden: true}),
       el('div', {class: 'w-marks'},
         el('p', {class: 'w-hint', text: 'Click or Shift-drag objects to multi-select, click the map for points, '

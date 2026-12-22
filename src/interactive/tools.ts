@@ -103,6 +103,22 @@ export const ROUTES = {
 		method: "POST",
 		path: "/api/agent/v2/uploads/{upload}/refresh",
 	},
+	"card-delete": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/delete",
+	},
+	"card-undo": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/undo",
+	},
+	"card-wand-preview": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/wand-preview",
+	},
+	"card-wand-accept": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/wand-accept",
+	},
 } as const satisfies Record<string, Route>;
 
 // Compact reusable typed schemas (eliminates 22 z.any() params & 6.5 KB duplicated descriptions)
@@ -1508,6 +1524,71 @@ export function interactiveTools(
 			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
 			route: ROUTES["upload-refresh"],
 			inputSchema: { upload: z.string().max(40) },
+		},
+		{
+			name: "card-delete",
+			title: "Interactive: Card instant delete",
+			description:
+				"Internal chat-card RPC to stage direct user deletions into shared pending edits.",
+			annotations: WRITE_DESTR,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-delete"],
+			inputSchema: {
+				sid: sidField(),
+				ids: z.array(detRef).min(1).max(2000),
+				run: runField(),
+				note: z.string().max(200).optional(),
+			},
+		},
+		{
+			name: "card-undo",
+			title: "Interactive: Card instant undo",
+			description:
+				"Internal chat-card RPC to undo the last pending edit batch.",
+			annotations: WRITE_DESTR,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-undo"],
+			inputSchema: {
+				sid: sidField(),
+				n: z.int().gte(1).lte(50).default(1),
+			},
+		},
+		{
+			name: "card-wand-preview",
+			title: "Interactive: Card wand preview",
+			description:
+				"Internal chat-card RPC to preview a magic-wand polygon at image pixel (x, y).",
+			annotations: READ,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-wand-preview"],
+			inputSchema: {
+				sid: sidField(),
+				x: z.number(),
+				y: z.number(),
+				include: z.array(xyPoint).max(16).optional(),
+				exclude: z.array(xyPoint).max(16).optional(),
+			},
+		},
+		{
+			name: "card-wand-accept",
+			title: "Interactive: Card wand accept",
+			description:
+				"Internal chat-card RPC to accept a previewed wand polygon into shared pending edits.",
+			annotations: WRITE_SAFE,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-wand-accept"],
+			inputSchema: {
+				sid: sidField(),
+				previewId: z.string().max(24).optional(),
+				x: z.number().optional(),
+				y: z.number().optional(),
+				run: runField(),
+				note: z.string().max(200).optional(),
+			},
 		},
 	];
 	return tools.filter(

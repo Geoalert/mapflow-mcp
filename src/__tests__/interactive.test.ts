@@ -676,10 +676,52 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		)?.ui?.visibility?.includes("app"),
 	);
 	expect(cardOnly.map((t) => t.name).sort()).toEqual([
+		"card-delete",
+		"card-undo",
+		"card-wand-accept",
+		"card-wand-preview",
 		"check-area",
 		"list-images",
 		"upload-refresh",
 	]);
+	for (const tool of cardOnly) {
+		expect(
+			(tool._meta as { "openai/widgetAccessible"?: boolean })?.[
+				"openai/widgetAccessible"
+			],
+		).toBe(true);
+	}
+});
+
+test("app-only card micro-edit RPCs route to /api/agent/v2/sessions/{sid}/card/*", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "card-delete",
+		arguments: { sid: "s4", ids: ["r1.2", "r1.5"], note: "fp" },
+	});
+	await c.callTool({
+		name: "card-undo",
+		arguments: { sid: "s4", n: 1 },
+	});
+	await c.callTool({
+		name: "card-wand-preview",
+		arguments: { sid: "s4", x: 120, y: 240 },
+	});
+	await c.callTool({
+		name: "card-wand-accept",
+		arguments: { sid: "s4", previewId: "cw1" },
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((s) => `${s.method} ${s.url.pathname}`)).toEqual([
+		"POST /api/agent/v2/sessions/s4/card/delete",
+		"POST /api/agent/v2/sessions/s4/card/undo",
+		"POST /api/agent/v2/sessions/s4/card/wand-preview",
+		"POST /api/agent/v2/sessions/s4/card/wand-accept",
+	]);
+	expect(calls[0]?.body).toEqual({ ids: ["r1.2", "r1.5"], note: "fp" });
+	expect(calls[1]?.body).toEqual({ n: 1 });
+	expect(calls[2]?.body).toEqual({ x: 120, y: 240 });
+	expect(calls[3]?.body).toEqual({ previewId: "cw1" });
 });
 
 test("without the app: the platform's tools alone, no instructions, no card", async () => {

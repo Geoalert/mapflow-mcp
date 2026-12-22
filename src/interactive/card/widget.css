@@ -280,3 +280,32 @@ button { font: inherit; }
 /* Fullscreen: the map takes what the panel leaves. */
 .fullscreen .w { height: 100vh; }
 .fullscreen .w-map-wrap { flex: 1; height: auto; min-height: 200px; }
+
+/* Direct zero-LLM-latency micro-edits bar, Keep sliders, Wand preview, Suspects stepper. */
+.w-microbar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 8px; border-radius: var(--w-radius);
+  border: 1px solid var(--w-line); background: var(--w-soft);
+}
+.w-button.danger { border-color: color-mix(in srgb, var(--w-err) 55%, var(--w-line)); color: var(--w-err); }
+.w-button.danger:hover:not(:disabled) { background: var(--w-err); border-color: var(--w-err); color: #fff; }
+.w-button.ok { border-color: color-mix(in srgb, var(--w-ok) 55%, var(--w-line)); color: var(--w-ok); }
+.w-button.ok:hover:not(:disabled) { background: var(--w-ok); border-color: var(--w-ok); color: #fff; }
+.w-me-badge {
+  margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--w-accent) 14%, transparent); color: var(--w-accent); white-space: nowrap;
+}
+.w-me-panel {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--w-radius);
+  border: 1px solid var(--w-line); background: var(--w-soft); font-size: 12px;
+}
+.w-keep-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.w-keep-field { display: flex; align-items: center; gap: 6px; flex: 1 1 160px; min-width: 150px; }
+.w-keep-field label { color: var(--w-muted); white-space: nowrap; }
+.w-keep-field input[type="range"] { flex: 1; min-width: 70px; accent-color: var(--w-accent); }
+.w-keep-val { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; font-weight: 600; }
+.w-me-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.w-me-row .w-me-summary { flex: 1 1 auto; min-width: 120px; color: var(--w-muted); }
+.w-me-row .w-me-summary b { color: var(--w-text); font-weight: 600; }
+.w-map.wand-mode { cursor: crosshair; }
+.w-map.wand-mode .leaflet-interactive { cursor: crosshair; }
