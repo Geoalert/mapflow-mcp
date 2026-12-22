@@ -101,7 +101,9 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"label-points": (v) =>
 		`Label EVERY point 1..N as in/out/unsure from the crosshair crops, then call audit-points(sid, run="${str(v.run)}", audit="${str(v.audit)}", labels={"1":"in",...}).`,
 	"polish-layer": () =>
-		'Polish: review-queue(by="large") -> batch edit(...) -> review-queue(by="cells") if misses remain -> random sheet & audit -> finish.',
+		'Polish: review-queue(by="anomalies") -> batch edit(...) -> review-queue(by="miss_hotspots") if misses remain -> random sheet & audit -> finish.',
+	"import-layer-send": () =>
+		"in claude.ai and ChatGPT the user drops a .geojson, .gpkg, or zipped .shp onto the card (or sends it to upload_url via curl); once uploaded, inspect the new run with view/review-queue",
 	"save-layer-state": (v) =>
 		`Import running: poll layer-status(sid, workflow=${str(v.workflow)}) until OK.`,
 	finish: (v) =>
@@ -118,6 +120,12 @@ export const WORDS: Record<string, (v: Values) => string> = {
 	"run-at-scale-running": () => "Still running; check get-processing shortly.",
 	selection: (v) =>
 		`Inspect with sheet(selection="${str(v.selection)}"); edit with edit(delete=["${str(v.selection)}"]) or edit(label={"ids":["${str(v.selection)}"],"to":"..."}), or transform(selection="${str(v.selection)}", ...).`,
+	"selection-diverse": (v) => {
+		const ids = Array.isArray(v.ids) ? JSON.stringify(v.ids) : '["r1.1", ...]';
+		const run = str(v.run);
+		const sel = str(v.selection);
+		return `Pass these clean exemplars to run(add=${ids}) for SAM3 (or run(model="fewshot", add=[...ids, {"point":[x,y],"sign":"-"}, ...]) with negative background points), inspect new detections with sheet(run="r2", pick="not_in", other="${run}"), and merge via combine(runs=["${run}", "r2"], mode="fill"). Or inspect them first with sheet(selection="${sel}").`;
+	},
 	"seed-judge": (v) =>
 		`Inspect with sheet(selection="${str(v.selection)}"); delete if mostly wrong: edit(delete=["${str(v.selection)}"]).`,
 	"seed-left": (v) =>
@@ -128,6 +136,14 @@ export const WORDS: Record<string, (v: Values) => string> = {
 		"For merged outlines (waist/lobes/multiple tops), cut in one batch with edit(add=[[x1,y1],[x2,y2],...], delete=[...]) (one point per real object inside it), then call review-queue(sid) for the next batch.",
 	"review-disagreements": () =>
 		"Apply fixes in one batch with edit(delete=[...], copy=[...]), then call review-queue(sid) for the next batch.",
+	"review-anomalies": () =>
+		"Inspect tagged suspects ([merge], [overlap], [sliver], [low_score]): fix clear defects in one batch with edit(delete=[...], add=[[x1,y1],[x2,y2],...], merge=[[...]]) (one point per object inside a merged outline cuts it; skip clean items), then call review-queue(sid) for the next batch or stop if clean.",
+	"review-miss-hotspots": () =>
+		"Highest-miss-density cell shown first: add missed objects or fix errors in one batch with edit(add=[[x,y],...], delete=[...], merge=[[...]]), then call review-queue(sid) for the next hotspot cell (stop once cells look clean).",
+	"derive-recipe": (v) =>
+		v.publishable
+			? `Publishable run ${str(v.run)} synthesized from ${str(v.sourceRun)} (F1=${str(v.f1)} vs polished). Verify with sheet(run="${str(v.run)}", pick="random") + audit, then finish(sid, run="${str(v.run)}", save="<name>") -> publish(config="<name>") to run at scale.`
+			: `Synthesized run ${str(v.run)} from ${str(v.sourceRun)} (F1=${str(v.f1)}); recipe has stops, inspect with get-session(sid).`,
 };
 
 const isStep = (value: unknown): value is Values & { step: string } =>

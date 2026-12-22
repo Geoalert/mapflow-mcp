@@ -251,6 +251,180 @@
     "title": "BoxExampleIn",
     "type": "object"
    },
+   "CardDeleteIn": {
+    "additionalProperties": false,
+    "properties": {
+     "ids": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Ids",
+      "type": "array"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Note",
+      "type": "string"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     }
+    },
+    "required": [
+     "ids"
+    ],
+    "title": "CardDeleteIn",
+    "type": "object"
+   },
+   "CardUndoIn": {
+    "additionalProperties": false,
+    "properties": {
+     "n": {
+      "default": 1,
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "title": "N",
+      "type": "integer"
+     }
+    },
+    "title": "CardUndoIn",
+    "type": "object"
+   },
+   "CardWandAcceptIn": {
+    "additionalProperties": false,
+    "properties": {
+     "note": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Note",
+      "type": "string"
+     },
+     "previewId": {
+      "anyOf": [
+       {
+        "maxLength": 24,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Previewid"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     },
+     "x": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "X"
+     },
+     "y": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Y"
+     }
+    },
+    "title": "CardWandAcceptIn",
+    "type": "object"
+   },
+   "CardWandPreviewIn": {
+    "additionalProperties": false,
+    "properties": {
+     "exclude": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 2,
+         "minItems": 2,
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exclude"
+     },
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 2,
+         "minItems": 2,
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include"
+     },
+     "x": {
+      "title": "X",
+      "type": "number"
+     },
+     "y": {
+      "title": "Y",
+      "type": "number"
+     }
+    },
+    "required": [
+     "x",
+     "y"
+    ],
+    "title": "CardWandPreviewIn",
+    "type": "object"
+   },
    "ChangesIn": {
     "additionalProperties": false,
     "properties": {
@@ -560,6 +734,117 @@
      }
     },
     "title": "CopyIn",
+    "type": "object"
+   },
+   "DeriveRecipeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "inferFilter": {
+      "default": true,
+      "title": "Inferfilter",
+      "type": "boolean"
+     },
+     "maxNegatives": {
+      "default": 8,
+      "maximum": 20.0,
+      "minimum": 0.0,
+      "title": "Maxnegatives",
+      "type": "integer"
+     },
+     "maxPositives": {
+      "default": 8,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Maxpositives",
+      "type": "integer"
+     },
+     "model": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "sam3",
+       "fewshot"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Note",
+      "type": "string"
+     },
+     "overview": {
+      "default": true,
+      "title": "Overview",
+      "type": "boolean"
+     },
+     "replayTransforms": {
+      "default": true,
+      "title": "Replaytransforms",
+      "type": "boolean"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     },
+     "scale": {
+      "anyOf": [
+       {
+        "enum": [
+         0.25,
+         0.5,
+         1,
+         2,
+         4
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scale"
+     },
+     "texts": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 80,
+         "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Texts"
+     },
+     "thr": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "const": "default",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thr"
+     }
+    },
+    "title": "DeriveRecipeIn",
     "type": "object"
    },
    "DetectIn": {
@@ -1755,6 +2040,7 @@
        "download_url",
        "file_id"
       ],
+      "title": "File",
       "type": "object"
      },
      "label": {
@@ -2108,8 +2394,22 @@
     "type": "object"
    },
    "MarkIn": {
-    "description": "User map feedback from the chat widget (T3): clicked point(s) in image pixels (`point` / legacy `missed`),\nor selected object(s) (`objects` / legacy `wrong`) with optional free-form `comment`.",
+    "description": "User map feedback from the chat widget (T3): clicked point(s) in image pixels (`point` / legacy `missed`),\nselected object(s) (`objects` / legacy `wrong`), or a dragged rectangle (`region`, `box_px` in image pixels),\nwith optional free-form `comment` and `scope` (`\"local\"` vs `\"pattern\"`).",
     "properties": {
+     "box_px": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Box Px"
+     },
      "comment": {
       "anyOf": [
        {
@@ -2153,7 +2453,8 @@
        "wrong",
        "missed",
        "point",
-       "objects"
+       "objects",
+       "region"
       ],
       "title": "Kind",
       "type": "string"
@@ -2186,6 +2487,15 @@
        }
       ],
       "title": "Run"
+     },
+     "scope": {
+      "default": "local",
+      "enum": [
+       "local",
+       "pattern"
+      ],
+      "title": "Scope",
+      "type": "string"
      },
      "x": {
       "anyOf": [
@@ -3020,7 +3330,9 @@
         "enum": [
          "large",
          "cells",
-         "disagreements"
+         "disagreements",
+         "anomalies",
+         "miss_hotspots"
         ],
         "type": "string"
        },
@@ -3067,6 +3379,11 @@
       ],
       "title": "Other"
      },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
+     },
      "restart": {
       "default": false,
       "title": "Restart",
@@ -3096,7 +3413,9 @@
         "enum": [
          "large",
          "cells",
-         "disagreements"
+         "disagreements",
+         "anomalies",
+         "miss_hotspots"
         ],
         "type": "string"
        },
@@ -3130,6 +3449,11 @@
        }
       ],
       "title": "Other"
+     },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
      },
      "restart": {
       "default": false,
@@ -3798,7 +4122,8 @@
        "bottom",
        "largest",
        "smallest",
-       "not_in"
+       "not_in",
+       "changed"
       ],
       "title": "Pick",
       "type": "string"
@@ -4109,6 +4434,7 @@
        "rectangles",
        "convex_hull",
        "remove_overlaps",
+       "snap_to_neighbors",
        "merge_slivers",
        "dissolve",
        "split_necks",
@@ -4647,6 +4973,13 @@
       "title": "Mode",
       "type": "string"
      },
+     "n": {
+      "default": 5,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "N",
+      "type": "integer"
+     },
      "other": {
       "anyOf": [
        {
@@ -4658,6 +4991,18 @@
        }
       ],
       "title": "Other"
+     },
+     "pick": {
+      "anyOf": [
+       {
+        "const": "diverse",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pick"
      },
      "polygon": {
       "title": "Polygon"
@@ -4721,6 +5066,18 @@
       "title": "Aoi",
       "type": "boolean"
      },
+     "diff": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Diff"
+     },
      "hide": {
       "anyOf": [
        {
@@ -4754,6 +5111,11 @@
        }
       ],
       "title": "Preview"
+     },
+     "rawBeside": {
+      "default": false,
+      "title": "Rawbeside",
+      "type": "boolean"
      },
      "region": {
       "title": "Region"
@@ -6722,6 +7084,517 @@
     ]
    }
   },
+  "/api/agent/v2/sessions/{sid}/card/delete": {
+   "post": {
+    "description": "Stage a direct user deletion from the chat card into shared pending edits.",
+    "operationId": "card-delete",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CardDeleteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Card Delete",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/card/undo": {
+   "post": {
+    "description": "Undo the last pending edit batch from the chat card.",
+    "operationId": "card-undo",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/CardUndoIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Card Undo",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/card/wand-accept": {
+   "post": {
+    "description": "Accept a previewed magic-wand polygon from the chat card into shared pending edits.",
+    "operationId": "card-wand-accept",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CardWandAcceptIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Card Wand Accept",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/card/wand-preview": {
+   "post": {
+    "description": "Preview a magic-wand polygon at image pixel (x, y) from the chat card.",
+    "operationId": "card-wand-preview",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CardWandPreviewIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Card Wand Preview",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
   "/api/agent/v2/sessions/{sid}/changes": {
    "get": {
     "description": "Read-only list of staged pending edits on the session.",
@@ -7223,6 +8096,139 @@
      }
     },
     "summary": "Compare Runs",
+    "tags": [
+     "tools"
+    ]
+   }
+  },
+  "/api/agent/v2/sessions/{sid}/derive-recipe": {
+   "post": {
+    "description": "Synthesize a publishable Path 2B recipe run from a polished or imported run.",
+    "operationId": "derive-recipe",
+    "parameters": [
+     {
+      "description": "The session: its handle (s4) or ID",
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "description": "The session: its handle (s4) or ID",
+       "maxLength": 40,
+       "title": "Sid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/DeriveRecipeIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Envelope"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unsupported Media Type"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Refusal"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     }
+    },
+    "summary": "Derive Recipe",
     "tags": [
      "tools"
     ]

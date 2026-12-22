@@ -26,7 +26,7 @@
   const FAST_MS = 2000, SLOW_MS = 10000, FETCH_MS = 20000;
   const CALL_MS = 60000; // a tool the card calls through the host: an area's check reads the images' headers
   const TOUCH_MS = 15000; // a card the user worked in this recently doesn't fold yet
-  const GREEN = '#46eb64', BLUE = '#2563eb', RED = '#dc2626', YELLOW = '#ffdc00', ORANGE = '#f97316', CYAN = '#4cc9f0';
+  const GREEN = '#46eb64', BLUE = '#2563eb', RED = '#dc2626', YELLOW = '#ffdc00', ORANGE = '#f97316', CYAN = '#4cc9f0', PURPLE = '#a855f7';
   const MAX_MARKS_SHOWN = 40;
   const enc = encodeURIComponent;
   // Leaflet puts a string tooltip in as HTML: every one is escaped (the security audit, PLAN.md 28.30 item 3).
@@ -216,6 +216,7 @@
     if (('images' in d && 'models' in d) || 'mosaics' in d) return 'list-images';
     if ('whole' in d && 'area' in d) return 'select-area';
     if ('upload' in d && 'mosaic' in d) return 'upload-image';
+    if ('upload' in d && 'upload_url' in d && 'limits' in d && !('mosaic' in d)) return 'import-layer';
     if ('upload_url' in d || 'folder' in d || 'job' in d) return 'add-image';
     if ('scales' in d || ('image' in a && !('sid' in a))) return 'start-session';
     if ('summary' in d || 'summary' in a) return 'finish';
@@ -237,6 +238,7 @@
     // Answers from before PLAN.md 28.30 item 8 name their tool in snake_case (start_session).
     W.tool = String(toolName()).replace(/_/g, '-');
     if (W.tool === 'add-image' || W.tool === 'upload-image') { intake.show(); return; }
+    if (W.tool === 'import-layer' && ((W.shown && W.shown.upload) || (W.data && W.data.upload))) { layerIntake.show(); return; }
     if (W.tool === 'list-images' || W.tool === 'list-sessions' || W.tool === 'list-mosaics') { gallery.show(); return; }
     if (W.tool === 'select-area') { picker.fromResult(); return; }
     W.sid = sidOf();
@@ -255,18 +257,22 @@
     try { return JSON.parse(text.text); } catch (_) { return result.isError ? {error: text.text} : {}; }
   }
 
-  // The run the map shows: the one clicked, else the card's own (start-session follows the latest run, finish the
-  // finished one).
+  // The run the map shows: the one clicked, else the card's own (following pending edits based on it;
+  // start-session follows the latest run, finish the finished one).
   function shownRun() {
     const runs = (W.state && W.state.runs) || [];
     if (!runs.length) return null;
     const find = (id) => runs.find((r) => r.run === id);
+    const pendingRun = W.state && W.state.pending ? find(W.state.pending.run) : null;
     if (W.picked && find(W.picked)) return find(W.picked);
     if (W.tool === 'finish') {
       const f = W.state.finished;
       return find(W.run) || (f && find(f.run)) || runs[runs.length - 1];
     }
-    if ((W.tool === 'run' || W.tool === 'run-mapflow-model') && W.run) return find(W.run) || runs[runs.length - 1];
+    if ((W.tool === 'run' || W.tool === 'run-mapflow-model' || W.tool === 'import-layer') && W.run) {
+      if (pendingRun && W.state.pending.base === W.run) return pendingRun;
+      return find(W.run) || runs[runs.length - 1];
+    }
     return runs[runs.length - 1];
   }
 
@@ -316,9 +322,24 @@
     };
   })();
 
-  // --- The map ------------------------------------------------------------------------
+  // --- The map & Visual QA toolbar ----------------------------------------------------
 
-  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), imageBounds = null, imageWidth = 0;
+  const CLASS_PALETTE = ['#46eb64', '#4cc9f0', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#84cc16',
+                         '#38bdf8', '#e879f9'];
+  let map = null, Z = 0, layers = null, runKey = '', outlines = new Map(), outlineMeta = new Map(), runDetections = [], imageBounds = null, imageWidth = 0;
+  let regionMode = false, suppressClickUntil = 0;
+  const qa = {
+    colorBy: 'status',
+    showRemoved: true,
+    outlinesVisible: true,
+    runData: null,
+    classColors: new Map(),
+    classCounts: [],
+    areaStats: null,
+    scoreCount: 0,
+    diffCounts: {added: 0, removed: 0, unchanged: 0},
+    runsSig: '',
+  };
 
   function zoomMax(w, h) { let z = 0; while ((256 << z) < Math.max(w, h)) z++; return z; }
   const unproject = (x, y) => map.unproject([x, y], Z);
@@ -327,15 +348,280 @@
   const rings = (outline) => outline.map((polygon) => polygon.map((ring) => ring.map(([x, y]) => unproject(x, y))));
   const fullscreen = () => W.context.displayMode === 'fullscreen';
 
+  function areaValue(d) {
+    if (d.area_m2 !== null && d.area_m2 !== undefined) return Number(d.area_m2);
+    if (d.area_px !== null && d.area_px !== undefined) return Number(d.area_px);
+    if (Array.isArray(d.box) && d.box.length === 4) {
+      return Math.max(0, (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]));
+    }
+    return 0;
+  }
+
+  function formatArea(d) {
+    if (d.area_m2 !== null && d.area_m2 !== undefined) {
+      const v = Number(d.area_m2);
+      return `${v >= 100 ? Math.round(v).toLocaleString('en-US') : fmt(v, 1)} m²`;
+    }
+    const v = areaValue(d);
+    return `${Math.round(v).toLocaleString('en-US')} px`;
+  }
+
+  function formatAreaStat(v, unit) {
+    if (unit === 'm²') return `${v >= 100 ? Math.round(v).toLocaleString('en-US') : fmt(v, 1)} m²`;
+    return `${Math.round(v).toLocaleString('en-US')} px`;
+  }
+
+  function confidenceColor(score) {
+    const t = Math.max(0, Math.min(1, Number(score)));
+    const [r0, g0, b0, r1, g1, b1, u] = t <= 0.5
+      ? [239, 68, 68, 245, 158, 11, t * 2]
+      : [245, 158, 11, 34, 197, 94, (t - 0.5) * 2];
+    const r = Math.round(r0 + (r1 - r0) * u);
+    const g = Math.round(g0 + (g1 - g0) * u);
+    const b = Math.round(b0 + (b1 - b0) * u);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function computeRunMeta(data) {
+    const dets = (data && data.detections) || [];
+    const removed = (data && data.removed) || [];
+    let added = 0, unchanged = 0, scoreCount = 0;
+    const labelMap = new Map();
+    const areas = [];
+    let hasM2 = false;
+    for (const d of dets) {
+      if (d.made) added++;
+      else unchanged++;
+      if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) scoreCount++;
+      const lbl = d.label || 'object';
+      labelMap.set(lbl, (labelMap.get(lbl) || 0) + 1);
+      if (d.area_m2 !== null && d.area_m2 !== undefined) hasM2 = true;
+      areas.push(areaValue(d));
+    }
+    qa.diffCounts = {added, removed: removed.length, unchanged};
+    qa.scoreCount = scoreCount;
+    qa.classCounts = [...labelMap.entries()].sort((a, b) => b[1] - a[1]);
+    qa.classColors = new Map();
+    qa.classCounts.forEach(([lbl], idx) => qa.classColors.set(lbl, CLASS_PALETTE[idx % CLASS_PALETTE.length]));
+    if (areas.length) {
+      areas.sort((a, b) => a - b);
+      const mid = areas[Math.floor(areas.length / 2)];
+      const largeThr = mid * 2;
+      const hugeThr = mid * 3.5;
+      let oversized = 0;
+      if (mid > 0) for (const a of areas) if (a > hugeThr) oversized++;
+      qa.areaStats = {unit: hasM2 ? 'm²' : 'px', median: mid, largeThr, hugeThr, oversized};
+    } else {
+      qa.areaStats = null;
+    }
+  }
+
+  function styleForDetection(d) {
+    if (qa.colorBy === 'class') {
+      const c = qa.classColors.get(d.label || 'object') || GREEN;
+      return {color: c, weight: 2, dashArray: null, fillColor: c, fillOpacity: 0.12};
+    }
+    if (qa.colorBy === 'confidence') {
+      if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) {
+        const c = confidenceColor(d.score);
+        return {color: c, weight: 2, dashArray: null, fillColor: c, fillOpacity: 0.16};
+      }
+      return {color: '#94a3b8', weight: 1.5, dashArray: '3 3', fillColor: '#94a3b8', fillOpacity: 0.08};
+    }
+    if (qa.colorBy === 'area') {
+      const a = areaValue(d);
+      if (qa.areaStats && qa.areaStats.median > 0) {
+        if (a > qa.areaStats.hugeThr) return {color: '#f43f5e', weight: 3, dashArray: null, fillColor: '#f43f5e', fillOpacity: 0.26};
+        if (a > qa.areaStats.largeThr) return {color: '#f59e0b', weight: 2.3, dashArray: null, fillColor: '#f59e0b', fillOpacity: 0.16};
+      }
+      return {color: '#38bdf8', weight: 1.8, dashArray: null, fillColor: '#38bdf8', fillOpacity: 0.08};
+    }
+    if (d.made) return {color: CYAN, weight: 2.4, dashArray: null, fillColor: CYAN, fillOpacity: 0.14};
+    return {color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08};
+  }
+
+  function showTooltip(d, isRemoved, evt) {
+    const tip = $('#w-tooltip'), wrap = $('.w-map-wrap');
+    if (!tip || !wrap || !qa.outlinesVisible) return;
+    const tag = isRemoved ? ' (removed)' : d.made ? ` (${d.made})` : '';
+    const parts = [
+      `<b>#${escapeHTML(d.id)}${escapeHTML(tag)}</b>`,
+      escapeHTML(d.label || 'object'),
+      escapeHTML(formatArea(d)),
+    ];
+    if (d.score !== null && d.score !== undefined && Number.isFinite(Number(d.score))) {
+      parts.push(`score ${escapeHTML(fmt(d.score, 2))}`);
+    }
+    tip.innerHTML = parts.join(' · ');
+    tip.hidden = false;
+    const oe = evt && evt.originalEvent;
+    if (oe) {
+      const rect = wrap.getBoundingClientRect();
+      const x = oe.clientX - rect.left + 12;
+      const y = oe.clientY - rect.top - 28;
+      const maxX = Math.max(8, rect.width - tip.offsetWidth - 8);
+      const maxY = Math.max(8, rect.height - tip.offsetHeight - 8);
+      tip.style.left = `${Math.max(8, Math.min(x, maxX))}px`;
+      tip.style.top = `${Math.max(8, Math.min(y < 8 ? oe.clientY - rect.top + 14 : y, maxY))}px`;
+    }
+  }
+
+  function hideTooltip() {
+    const tip = $('#w-tooltip');
+    if (tip) tip.hidden = true;
+  }
+
+  function syncLayerVisibility() {
+    if (!map || !layers) return;
+    if (qa.outlinesVisible) {
+      if (!map.hasLayer(layers.runs)) layers.runs.addTo(map);
+      if (qa.showRemoved && !map.hasLayer(layers.removed)) layers.removed.addTo(map);
+      else if (!qa.showRemoved && map.hasLayer(layers.removed)) map.removeLayer(layers.removed);
+    } else {
+      if (map.hasLayer(layers.runs)) map.removeLayer(layers.runs);
+      if (map.hasLayer(layers.removed)) map.removeLayer(layers.removed);
+      hideTooltip();
+    }
+  }
+
+  function setOutlinesVisible(visible) {
+    qa.outlinesVisible = !!visible;
+    syncLayerVisibility();
+    updateQaButtons();
+    updateLegend();
+  }
+
+  function swatch(color, dashed = false) {
+    return el('span', {class: `w-swatch${dashed ? ' dashed' : ''}`, style: `color:${color};background:${color}33`});
+  }
+
+  function updateLegend() {
+    const legend = $('#w-legend');
+    if (!legend) return;
+    const data = qa.runData;
+    if (!data) { legend.hidden = true; return; }
+    legend.hidden = false;
+    if (!qa.outlinesVisible) {
+      legend.replaceChildren(el('span', {text: `${data.run}: outlines hidden · press or release Space to restore`}));
+      return;
+    }
+    const n = data.detections.length;
+    if (qa.colorBy === 'status') {
+      const {added, removed, unchanged} = qa.diffCounts;
+      if (added || removed) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run}: ${n} outlines`}),
+          el('span', {}, swatch(CYAN), `+${added} added`),
+          el('span', {}, swatch(RED, true), `-${removed} removed`),
+          el('span', {}, swatch(GREEN), `${unchanged} unchanged`),
+        );
+      } else {
+        legend.replaceChildren(
+          el('span', {}, swatch(GREEN), `${data.run}: ${n} outlines · click to select · Space to peek`),
+        );
+      }
+      return;
+    }
+    if (qa.colorBy === 'class') {
+      const items = qa.classCounts.slice(0, 6).map(([lbl, cnt]) => el('span', {},
+        swatch(qa.classColors.get(lbl) || GREEN), `${lbl} (${cnt})`));
+      if (qa.classCounts.length > 6) items.push(el('span', {text: `+${qa.classCounts.length - 6} more`}));
+      legend.replaceChildren(el('span', {text: `${data.run} · Class:`}), ...items);
+      return;
+    }
+    if (qa.colorBy === 'confidence') {
+      if (qa.scoreCount > 0) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run} · Confidence:`}),
+          el('span', {text: '0.0'}),
+          el('span', {class: 'w-grad'}),
+          el('span', {text: `1.0 (${qa.scoreCount}/${n} scored)`}),
+        );
+      } else {
+        legend.replaceChildren(el('span', {text: `${data.run} · Confidence: no scores in this run`}));
+      }
+      return;
+    }
+    if (qa.colorBy === 'area') {
+      const st = qa.areaStats;
+      if (st && st.median > 0) {
+        legend.replaceChildren(
+          el('span', {text: `${data.run} · Area (med ${formatAreaStat(st.median, st.unit)}):`}),
+          el('span', {}, swatch('#38bdf8'), 'normal'),
+          el('span', {}, swatch('#f59e0b'), `>${formatAreaStat(st.largeThr, st.unit)}`),
+          el('span', {}, swatch('#f43f5e'), `${st.oversized} oversized (>${formatAreaStat(st.hugeThr, st.unit)})`),
+        );
+      } else {
+        legend.replaceChildren(el('span', {text: `${data.run} · Area: ${n} outlines`}));
+      }
+    }
+  }
+
+  function updateQaButtons() {
+    const remBtn = $('#w-toggle-removed');
+    if (remBtn) {
+      const nRem = qa.diffCounts.removed;
+      remBtn.hidden = !nRem;
+      remBtn.classList.toggle('active', qa.showRemoved);
+      remBtn.setAttribute('aria-pressed', String(qa.showRemoved));
+      remBtn.textContent = qa.showRemoved ? `Hide removed (-${nRem})` : `Show removed (-${nRem})`;
+    }
+    const outBtn = $('#w-toggle-outlines');
+    if (outBtn) {
+      outBtn.classList.toggle('active', qa.outlinesVisible);
+      outBtn.setAttribute('aria-pressed', String(qa.outlinesVisible));
+      outBtn.replaceChildren(
+        qa.outlinesVisible ? 'Outlines' : 'Outlines: off',
+        el('span', {class: 'w-kbd', text: 'Space'}),
+      );
+    }
+    const colorSel = $('#w-color-by');
+    if (colorSel && colorSel.value !== qa.colorBy) colorSel.value = qa.colorBy;
+  }
+
+  function renderQaBar(run) {
+    const bar = $('#w-qa');
+    if (!bar) return;
+    const runs = (W.state && W.state.runs) || [];
+    bar.hidden = !runs.length;
+    if (bar.hidden) return;
+    const sel = $('#w-run-select');
+    const sig = runs.map((r) => `${r.run}:${r.count}:${r.kind || ''}:${r.status}`).join('|');
+    if (sel && sig !== qa.runsSig) {
+      qa.runsSig = sig;
+      sel.replaceChildren(...runs.map((r) => {
+        const tag = r.kind === 'edit' ? ', edit' : r.kind === 'import' ? ', import' : '';
+        return el('option', {value: r.run, text: `${r.run} (${r.count}${tag})`});
+      }));
+    }
+    if (sel && run && sel.value !== run.run) sel.value = run.run;
+    updateQaButtons();
+  }
+
+  function setRegionMode(on) {
+    regionMode = !!on;
+    const btn = $('#w-region-btn');
+    if (btn) {
+      btn.classList.toggle('active', regionMode);
+      btn.setAttribute('aria-pressed', regionMode ? 'true' : 'false');
+      btn.textContent = regionMode ? 'Cancel region' : '▢ Region box';
+    }
+    if (map) {
+      map.getContainer().classList.toggle('drawing', regionMode);
+      if (regionMode) map.dragging.disable();
+      else if (!map._rsTouch || fullscreen()) map.dragging.enable();
+    }
+  }
   function ensureMap(info) {
     if (map || !info || !info.width) return;
     Z = zoomMax(info.width, info.height);
     imageWidth = info.width;
     const touch = 'ontouchstart' in window;
     // zoomSnap 0: the fitted view fills the map's width exactly; the buttons still zoom in half steps.
+    // boxZoom: false so Shift-drag performs outline multi-select instead of zooming.
     map = L.map('w-map', {crs: L.CRS.Simple, minZoom: -2, maxZoom: Z + 3, zoomSnap: 0, zoomDelta: 0.5,
-                          preferCanvas: true, attributionControl: false, scrollWheelZoom: fullscreen(),
-                          dragging: !touch || fullscreen()});
+                          preferCanvas: true, attributionControl: false, boxZoom: false,
+                          scrollWheelZoom: fullscreen(), dragging: !touch || fullscreen()});
     map._rsTouch = touch;
     const bounds = imageBounds = L.latLngBounds(unproject(0, info.height), unproject(info.width, 0));
     L.tileLayer(authed(`${BASE}/agent/${enc(W.sid)}/view/{z}/{x}/{y}.jpg?v=${info.version}`), {
@@ -345,14 +631,95 @@
     fit();
     map.setMaxBounds(bounds.pad(0.5));
     map.on('resize', refit);
+    const container = map.getContainer();
     for (const type of ['pointerdown', 'wheel', 'keydown']) {
-      map.getContainer().addEventListener(type, () => { autoFit = false; }, {passive: true});
+      container.addEventListener(type, () => { autoFit = false; }, {passive: true});
     }
-    layers = {aoi: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map), examples: L.layerGroup().addTo(map),
-              marks: L.layerGroup().addTo(map)};
+    container.addEventListener('mouseleave', hideTooltip);
+    layers = {aoi: L.layerGroup().addTo(map), removed: L.layerGroup().addTo(map), runs: L.layerGroup().addTo(map),
+              examples: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), wand: L.layerGroup().addTo(map)};
+
+    // Shift-drag box multi-select & Region box drag-to-draw on the Leaflet map
+    let dragKind = null, dragStart = null, dragLast = null, dragRect = null;
+    container.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const kind = regionMode ? 'region' : (e.shiftKey ? 'select' : null);
+      if (!kind) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragKind = kind;
+      if (container.setPointerCapture) {
+        try { container.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+      }
+      map.dragging.disable();
+      dragStart = dragLast = map.mouseEventToLatLng(e);
+      const color = kind === 'region' ? PURPLE : CYAN;
+      dragRect = L.rectangle(L.latLngBounds(dragStart, dragLast), {
+        color, weight: 2, dashArray: '5 4', fillColor: color, fillOpacity: 0.16, interactive: false,
+      }).addTo(map);
+    }, {capture: true});
+
+    container.addEventListener('pointermove', (e) => {
+      if (!dragStart || !dragRect) return;
+      dragLast = map.mouseEventToLatLng(e);
+      dragRect.setBounds(L.latLngBounds(dragStart, dragLast));
+    });
+
+    const finishDrag = (e) => {
+      if (!dragStart) return;
+      if (e && e.type === 'pointerup') dragLast = map.mouseEventToLatLng(e);
+      const kind = dragKind;
+      const a = map.latLngToContainerPoint(dragStart);
+      const b = map.latLngToContainerPoint(dragLast);
+      const llBounds = L.latLngBounds(dragStart, dragLast);
+      dragKind = null;
+      dragStart = null;
+      dragLast = null;
+      if (dragRect) { dragRect.remove(); dragRect = null; }
+      if (!regionMode && (!map._rsTouch || fullscreen())) map.dragging.enable();
+      if (Math.abs(a.x - b.x) < 4 || Math.abs(a.y - b.y) < 4) return;
+      suppressClickUntil = Date.now() + 250;
+      const p1 = project(llBounds.getNorthWest()), p2 = project(llBounds.getSouthEast());
+      const bx0 = Math.min(p1[0], p2[0]), bx1 = Math.max(p1[0], p2[0]);
+      const by0 = Math.min(p1[1], p2[1]), by1 = Math.max(p1[1], p2[1]);
+      if (kind === 'select') {
+        let added = 0;
+        for (const [id, meta] of outlineMeta) {
+          const [cx, cy] = meta.center;
+          if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) {
+            if (!draft.dets.includes(id)) { draft.dets.push(id); added++; }
+          }
+        }
+        if (added > 0) {
+          styleMarked();
+          renderDraft();
+          renderMarks();
+          micro.updateBar();
+        }
+      } else if (kind === 'region') {
+        const cx0 = Math.round(Math.max(0, Math.min(info.width, bx0)) * 10) / 10;
+        const cy0 = Math.round(Math.max(0, Math.min(info.height, by0)) * 10) / 10;
+        const cx1 = Math.round(Math.max(0, Math.min(info.width, bx1)) * 10) / 10;
+        const cy1 = Math.round(Math.max(0, Math.min(info.height, by1)) * 10) / 10;
+        setRegionMode(false);
+        if (cx1 - cx0 >= 1 && cy1 - cy0 >= 1) {
+          draft.region = [cx0, cy0, cx1, cy1];
+          styleMarked();
+          renderDraft();
+          renderMarks();
+          const inp = $('#w-feedback-text');
+          if (inp) inp.focus();
+        }
+      }
+    };
+    container.addEventListener('pointerup', finishDrag);
+    container.addEventListener('pointercancel', finishDrag);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && regionMode) setRegionMode(false); });
     map.on('click', (e) => {
+      if (regionMode || Date.now() < suppressClickUntil) return;
       const [x, y] = project(e.latlng);
       if (x < 0 || y < 0 || x > info.width || y > info.height) return;
+      if (micro.wandMode) { micro.previewWand(Math.round(x), Math.round(y)); return; }
       toggleDraftPoint(Math.round(x), Math.round(y));
     });
   }
@@ -404,8 +771,22 @@
   }
 
   async function drawRun(run) {
-    if (!run) { layers.runs.clearLayers(); outlines = new Map(); runKey = ''; return; }
-    const key = `${run.run}|${run.status}|${run.count}|${run.tiles_done}`;
+    if (!run) {
+      layers.runs.clearLayers();
+      layers.removed.clearLayers();
+      outlines = new Map();
+      outlineMeta = new Map();
+      runDetections = [];
+      qa.runData = null;
+      qa.diffCounts = {added: 0, removed: 0, unchanged: 0};
+      runKey = '';
+      micro.onDetectionsLoaded(null, []);
+      updateQaButtons();
+      updateLegend();
+      return;
+    }
+    const pendingEdits = W.state && W.state.pending ? W.state.pending.edits : 0;
+    const key = `${run.run}|${run.status}|${run.count}|${run.tiles_done}|${pendingEdits}`;
     if (key === runKey) return;
     runKey = key;
     let data;
@@ -413,31 +794,66 @@
       data = await fetchJSON(`${BASE}/agent/${enc(W.sid)}/runs/${enc(run.run)}.json`);
     } catch (_) { runKey = ''; return; }
     if (shownRun() && shownRun().run !== run.run) return; // another run was picked meanwhile
+    qa.runData = data;
+    computeRunMeta(data);
     layers.runs.clearLayers();
+    layers.removed.clearLayers();
     outlines = new Map();
+    outlineMeta = new Map();
+    runDetections = data.detections || [];
     draft.dets = [];
-    for (const d of data.detections) {
-      const options = {color: GREEN, weight: 2, fillOpacity: 0.08, bubblingMouseEvents: false};
+    hideTooltip();
+    for (const d of (data.removed || [])) {
+      const options = {color: RED, weight: 2, dashArray: '5 4', fillColor: RED, fillOpacity: 0.14,
+                       bubblingMouseEvents: false};
       const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
-      layer.on('click', () => toggleDraftDet(d.id));
-      layer.addTo(layers.runs);
-      outlines.set(d.id, layer);
+      layer.on('mouseover', (e) => showTooltip(d, true, e));
+      layer.on('mousemove', (e) => showTooltip(d, true, e));
+      layer.on('mouseout', hideTooltip);
+      layer.addTo(layers.removed);
     }
+    for (const d of runDetections) {
+      addOutlineLayer(d);
+    }
+    micro.onDetectionsLoaded(run, runDetections);
+    syncLayerVisibility();
     styleMarked();
     renderDraft();
     renderMarks();
-    const legend = $('#w-legend');
-    legend.hidden = false;
-    legend.textContent = `${run.run}: ${data.detections.length} outlines · click objects to multi-select, or click the map to mark a point`;
+    updateQaButtons();
+    updateLegend();
+  }
+
+  function addOutlineLayer(d) {
+    const options = {...styleForDetection(d), opacity: 1, bubblingMouseEvents: false};
+    const layer = d.outline ? L.polygon(rings(d.outline), options) : L.rectangle(boxBounds(d.box), options);
+    layer.on('click', () => {
+      if (micro.wandMode || regionMode || Date.now() < suppressClickUntil) return;
+      toggleDraftDet(d.id);
+    });
+    layer.on('mouseover', (e) => showTooltip(d, false, e));
+    layer.on('mousemove', (e) => showTooltip(d, false, e));
+    layer.on('mouseout', hideTooltip);
+    layer.addTo(layers.runs);
+    outlines.set(d.id, {layer, det: d});
+    if (Array.isArray(d.box) && d.box.length === 4) {
+      outlineMeta.set(d.id, {box: d.box, center: [(d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2]});
+    }
+    return layer;
   }
 
   // --- Marks: click points + multi-select objects with free-form feedback -------------
 
   const marks = () => (W.state && W.state.marks) || [];
   const pending = () => marks().filter((m) => !m.seen);
-  const draft = {dets: [], points: []};
+  const draft = {dets: [], points: [], region: null, scope: 'local'};
   const markOf = (detId) => marks().find((m) => (m.kind === 'wrong' && m.det === detId)
     || (m.kind === 'objects' && Array.isArray(m.dets) && m.dets.includes(detId)));
+
+  function setDraftScope(scope) {
+    draft.scope = scope === 'pattern' ? 'pattern' : 'local';
+    renderDraft();
+  }
 
   function toggleDraftDet(detId) {
     const i = draft.dets.indexOf(detId);
@@ -446,6 +862,7 @@
     styleMarked();
     renderDraft();
     renderMarks();
+    micro.updateBar();
   }
 
   function toggleDraftPoint(x, y) {
@@ -465,26 +882,36 @@
   function clearDraft() {
     draft.dets = [];
     draft.points = [];
+    draft.region = null;
+    draft.scope = 'local';
     const inp = $('#w-feedback-text');
     if (inp) inp.value = '';
     styleMarked();
     renderDraft();
     renderMarks();
+    micro.updateBar();
   }
 
   function styleMarked() {
     const selectedSet = new Set(draft.dets);
-    for (const [id, layer] of outlines) {
+    const droppedSet = micro.filterDroppedSet();
+    const activeSuspect = micro.activeSuspectId();
+    for (const [id, entry] of outlines) {
+      const {layer, det} = entry;
       if (selectedSet.has(id)) {
-        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.28});
+        layer.setStyle({color: CYAN, weight: 3.5, dashArray: null, fillColor: CYAN, fillOpacity: 0.34, opacity: 1});
+      } else if (activeSuspect && activeSuspect === id) {
+        layer.setStyle({color: ORANGE, weight: 4, dashArray: null, fillColor: ORANGE, fillOpacity: 0.30, opacity: 1});
+      } else if (droppedSet.has(id)) {
+        layer.setStyle({color: RED, weight: 1.5, dashArray: '4 4', fillColor: RED, fillOpacity: 0.10, opacity: 0.45});
       } else {
         const m = markOf(id);
         if (m && m.kind === 'wrong') {
-          layer.setStyle({color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25});
+          layer.setStyle({color: RED, weight: 3, dashArray: '5 4', fillColor: RED, fillOpacity: 0.25, opacity: 1});
         } else if (m && m.kind === 'objects') {
-          layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22});
+          layer.setStyle({color: YELLOW, weight: 3, dashArray: '5 4', fillColor: YELLOW, fillOpacity: 0.22, opacity: 1});
         } else {
-          layer.setStyle({color: GREEN, weight: 2, dashArray: null, fillColor: GREEN, fillOpacity: 0.08});
+          layer.setStyle({...styleForDetection(det), opacity: 1});
         }
       }
     }
@@ -509,10 +936,28 @@
               .addTo(layers.marks);
           }
         }
+      } else if (m.kind === 'region' && Array.isArray(m.box_px) && m.box_px.length === 4) {
+        const sc = m.scope || 'local';
+        const rect = L.rectangle(boxBounds(m.box_px), {
+          color: PURPLE, weight: 2.5, dashArray: '6 4', fillColor: PURPLE, fillOpacity: 0.14,
+          bubblingMouseEvents: false,
+        });
+        rect.bindTooltip(escapeHTML(`${m.id} [${sc}]: ${m.comment || 'region'}${m.seen ? ' (the agent has it)' : ''}`));
+        rect.on('click', (e) => markPopup(e.latlng, m));
+        rect.addTo(layers.marks);
       } else if (!outlines.has(m.det) && m.box) { // legacy wrong detection of another run
         L.rectangle(boxBounds(m.box), {color: RED, weight: 2, dashArray: '5 4', fill: false, interactive: false})
           .addTo(layers.marks);
       }
+    }
+    // Unsaved draft region (dashed purple box)
+    if (draft.region) {
+      const rect = L.rectangle(boxBounds(draft.region), {
+        color: PURPLE, weight: 2.5, dashArray: '4 3', fillColor: PURPLE, fillOpacity: 0.2,
+        bubblingMouseEvents: false,
+      });
+      rect.bindTooltip(escapeHTML(`Draft region [${draft.region.map(Math.round).join(', ')}] · click Clear to remove`));
+      rect.addTo(layers.marks);
     }
     // Unsaved draft points (dashed cyan/orange ring; click to remove)
     draft.points.forEach((pt, idx) => {
@@ -531,9 +976,11 @@
 
   function markPopup(latlng, m, head = null) {
     const pts = m.points_px || (m.point_px ? [m.point_px] : []);
-    const what = m.kind === 'wrong' ? `${m.det} marked wrong (${m.id})`
-      : m.kind === 'objects' ? `${(m.dets || []).join(', ')}: ${m.comment || 'feedback'} (${m.id})`
-      : `${m.id}: ${m.comment || 'point'} at ${pts.map(px).join(', ')}`;
+    const sc = m.scope ? ` [${m.scope}]` : '';
+    const what = m.kind === 'wrong' ? `${m.det} marked wrong${sc} (${m.id})`
+      : m.kind === 'objects' ? `${(m.dets || []).join(', ')}${sc}: ${m.comment || 'feedback'} (${m.id})`
+      : m.kind === 'region' ? `Region [${(m.box_px || []).map(Math.round).join(', ')}]${sc}: ${m.comment || 'check this region'} (${m.id})`
+      : `${m.id}${sc}: ${m.comment || 'point'} at ${pts.map(px).join(', ')}`;
     popup(latlng, head, el('div', {text: what}),
       m.seen ? el('div', {class: 'w-hint', text: 'The agent has it; follow up in the chat.'})
         : el('button', {class: 'w-button', text: 'Take back', onclick: () => { map.closePopup(); removeMark(m.id); }}));
@@ -561,22 +1008,30 @@
     const inp = $('#w-feedback-text');
     const note = (overrideText !== null ? String(overrideText) : (inp ? inp.value : '')).trim();
     const run = (shownRun() || {}).run;
+    const scope = draft.scope;
     const saved = [];
     if (draft.dets.length) {
-      const m = await addMark({kind: 'objects', dets: [...draft.dets], comment: note || 'check these objects', run});
+      const m = await addMark({kind: 'objects', dets: [...draft.dets], comment: note || 'check these objects', run, scope});
       if (!m) return false;
       saved.push(m);
     }
     if (draft.points.length) {
-      const body = {kind: 'point', points: draft.points.map(([x, y]) => [x, y]), run};
+      const body = {kind: 'point', points: draft.points.map(([x, y]) => [x, y]), run, scope};
       if (note) body.comment = note;
       const m = await addMark(body);
+      if (!m) return false;
+      saved.push(m);
+    }
+    if (draft.region) {
+      const m = await addMark({kind: 'region', box_px: [...draft.region], comment: note || 'check this region', run, scope});
       if (!m) return false;
       saved.push(m);
     }
     if (saved.length) {
       draft.dets = [];
       draft.points = [];
+      draft.region = null;
+      draft.scope = 'local';
       if (inp) inp.value = '';
       styleMarked();
       renderDraft();
@@ -588,8 +1043,8 @@
   function renderDraft() {
     const box = $('#w-draft');
     if (!box) return;
-    const nObj = draft.dets.length, nPts = draft.points.length;
-    box.hidden = !nObj && !nPts;
+    const nObj = draft.dets.length, nPts = draft.points.length, hasReg = !!draft.region;
+    box.hidden = !nObj && !nPts && !hasReg;
     if (box.hidden) return;
     const summaryParts = [];
     if (nObj) {
@@ -597,20 +1052,46 @@
       summaryParts.push(`${plural(nObj, 'object')} (${shown})`);
     }
     if (nPts) summaryParts.push(plural(nPts, 'point'));
+    if (hasReg) summaryParts.push(`region [${draft.region.map(Math.round).join(', ')}]`);
     $('#w-draft-summary').textContent = `Selected: ${summaryParts.join(' · ')}`;
+    const scopeEl = $('#w-draft-scope');
+    if (scopeEl) {
+      scopeEl.replaceChildren(
+        el('button', {
+          type: 'button',
+          class: `w-scope-btn${draft.scope === 'local' ? ' active' : ''}`,
+          'data-scope': 'local',
+          'aria-pressed': draft.scope === 'local' ? 'true' : 'false',
+          text: 'Fix only here',
+          onclick: () => setDraftScope('local'),
+        }),
+        el('button', {
+          type: 'button',
+          class: `w-scope-btn${draft.scope === 'pattern' ? ' active pattern' : ''}`,
+          'data-scope': 'pattern',
+          'aria-pressed': draft.scope === 'pattern' ? 'true' : 'false',
+          text: 'Pattern across image',
+          onclick: () => setDraftScope('pattern'),
+        }),
+      );
+    }
     const chipsEl = $('#w-draft-chips');
-    const chips = nObj
-      ? ['False positives', 'Make larger', 'Simplify', 'Split / merged']
-      : ['Missed object'];
+    const chips = hasReg && !nObj && !nPts
+      ? ['Check recall here', 'Delete all inside', 'Re-run zoomed here']
+      : nObj
+        ? ['False positives', 'Make larger', 'Simplify', 'Split / merged']
+        : ['Missed object'];
     chipsEl.replaceChildren(...chips.map((label) => el('button', {
       type: 'button', class: 'w-chip', text: label,
       onclick: () => submitDraft(label),
     })));
     const inp = $('#w-feedback-text');
     if (inp) {
-      inp.placeholder = nObj
-        ? 'Feedback on selected objects (e.g. "these are false positives", "make those larger", "simplify")…'
-        : 'Optional note for clicked point(s) (leave blank for missed object)…';
+      inp.placeholder = hasReg && !nObj && !nPts
+        ? 'Note for this region (e.g. "check recall here", "delete all inside")…'
+        : nObj
+          ? 'Feedback on selected objects (e.g. "these are false positives", "make those larger", "simplify")…'
+          : 'Optional note for clicked point(s) (leave blank for missed object)…';
     }
   }
 
@@ -635,14 +1116,19 @@
     const wrong = list.filter((m) => m.kind === 'wrong').map((m) => m.det);
     if (wrong.length) parts.push(`wrong detections: ${wrong.join(', ')}`);
     for (const m of list) {
+      const sc = m.scope || 'local';
       if (m.kind === 'objects') {
         const ids = (m.dets || []).join(', ');
-        parts.push(`objects [${ids}]: "${m.comment || 'check these objects'}"`);
+        parts.push(`[${sc}] objects [${ids}]: "${m.comment || 'check these objects'}"`);
+      } else if (m.kind === 'region') {
+        const box = (m.box_px || []).map((v) => Math.round(v)).join(', ');
+        parts.push(`[${sc}] region box_px [${box}]: "${m.comment || 'check this region'}"`);
       } else if (m.kind === 'point') {
         const pts = (m.points_px || (m.point_px ? [m.point_px] : [])).map(px).join(', ');
-        parts.push(`point(s) at image px ${pts}${m.comment ? `: "${m.comment}"` : ''}`);
+        parts.push(`[${sc}] point(s) at image px ${pts}${m.comment ? `: "${m.comment}"` : ''}`);
       } else if (m.kind === 'missed') {
-        parts.push(`point at image px ${px(m.point_px)}${m.comment ? `: "${m.comment}"` : ''}`);
+        const tag = sc === 'pattern' ? '[pattern] ' : '';
+        parts.push(`${tag}point at image px ${px(m.point_px)}${m.comment ? `: "${m.comment}"` : ''}`);
       }
     }
     return parts.join('; ');
@@ -660,15 +1146,18 @@
     contextKey = key;
     const handle = (W.state && W.state.handle) || 'this session';
     const text = list.length ? `On the card of session ${handle} the user gave map feedback: ${marksText(list)}. `
-      + 'Act on it before going on: during model/prompt tuning (selecting prompts, examples, or parameters), '
-      + 'decide whether to call SAM 3, Fewshot, or specialist run adjustments; during polishing (or for localized '
-      + 'fixes on specific objects), add points directly via edit(add=[[x, y]], preview="image") or apply the '
-      + 'requested change to the selected IDs (edit(delete=...), transform(op=..., ids=...), edit(merge/split/label=...)).' : '';
+      + 'Act on it before going on, following each mark\'s scope strictly: '
+      + '[local] -> fix ONLY the marked objects/points/region via edit(delete=..., add=..., merge=..., split=..., label=...) '
+      + 'or transform(op=..., ids=...) (do NOT re-run the whole image); '
+      + '[pattern] -> systemic issue across the image, adjust the model/exemplars/filter/combine globally '
+      + '(run(add=["-r3.17"]), wand + run(add=[...]), Fewshot, or threshold/post-processing); '
+      + 'region box_px [x0, y0, x1, y1] -> act within that region (select(region=..., preview="image"), '
+      + 'view(box=..., preview="image"), or zoomed re-run + combine(mode="replace", region=..., preview="image")).' : '';
     host.request('ui/update-model-context', {content: text ? [{type: 'text', text}] : []}).catch(() => {});
   }
 
   async function sendToAgent() {
-    if (draft.dets.length || draft.points.length) {
+    if (draft.dets.length || draft.points.length || draft.region) {
       const ok = await submitDraft();
       if (!ok) return;
     }
@@ -689,7 +1178,458 @@
     renderMarks();
   }
 
-  // --- add-image: the upload link's file picker, in the chat --------------------------
+  // --- Direct Zero-LLM-Latency Micro-Edits (delete, undo, wand, Keep sliders, Suspects) ---
+  //
+  // Calls `/agent/<sid>/micro-edit/*` directly (gated by card key `k` on platform; falls back to
+  // MCP `tools/call` `card-*` app-only RPCs if needed). Shares the exact `session.data["pending"]`
+  // state with the agent with 0 LLM tokens spent.
+
+  const micro = (() => {
+    let busy = false;
+    let wandMode = false;
+    let wandPreview = null; // {preview_id, box, outline, area_px, area_m2, point_px}
+    let keepOpen = false;
+    let suspectsOpen = false;
+    let minScore = 0;
+    let minArea = 0;
+    let areaUnit = 'px²';
+    let areaMax = 100;
+    let hasScores = false;
+    let suspects = []; // [{id, reason, det}]
+    let suspectIdx = 0;
+    const dismissedSuspects = new Set();
+    let pendingState = null; // {run, base, edits, user_edits, count}
+
+    function detArea(d) {
+      if (d.area_m2 !== null && d.area_m2 !== undefined) return d.area_m2;
+      if (d.area_px !== null && d.area_px !== undefined) return d.area_px;
+      if (d.box && d.box.length === 4) return Math.max(0, (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]));
+      return 0;
+    }
+
+    async function rpc(action, payload) {
+      const directUrl = `${BASE}/agent/${enc(W.sid)}/micro-edit/${action}`;
+      try {
+        return await fetchJSON(directUrl, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        // Fallback to MCP Apps visibility:["app"] tools/call when direct card-key route isn't available.
+        if (W.capabilities && host) {
+          try {
+            const r = await host.request('tools/call', {name: `card-${action}`, arguments: {sid: W.sid, ...payload}}, CALL_MS);
+            const data = callData(r);
+            if (!data.error) return data;
+          } catch (_) { /* keep original error */ }
+        }
+        throw err;
+      }
+    }
+
+    function notifyPendingContext(summaryText) {
+      if (!W.state) return;
+      const handle = W.state.handle || 'this session';
+      const p = pendingState;
+      const text = p && p.edits > 0
+        ? `On the card of session ${handle}, the user directly staged ${p.edits} pending edit(s) (${p.count} objects now; ${summaryText}). `
+          + 'These edits are already in session pending edits — inspect with get-session / get-pending-edits and build on them without redoing them.'
+        : `On the card of session ${handle}, ${summaryText}.`;
+      host.request('ui/update-model-context', {content: [{type: 'text', text}]}).catch(() => {});
+    }
+
+    function computeSuspects() {
+      if (!runDetections.length) { suspects = []; suspectIdx = 0; return; }
+      const areas = runDetections.map(detArea).filter((a) => a > 0).sort((a, b) => a - b);
+      const med = areas.length ? areas[Math.floor(areas.length / 2)] : 0;
+      const found = [];
+      for (const d of runDetections) {
+        if (dismissedSuspects.has(d.id)) continue;
+        const a = detArea(d);
+        const reasons = [];
+        let rank = 0;
+        if (d.anomaly_tag && d.anomaly_score !== null && d.anomaly_score !== undefined) {
+          reasons.push(`[${d.anomaly_tag}]`);
+          rank += 4 + Number(d.anomaly_score);
+        }
+        if (d.score !== null && d.score !== undefined && d.score < 0.5) {
+          reasons.push(`low score (${fmt(d.score, 2)})`);
+          rank += 3 + (0.5 - d.score) * 4;
+        }
+        if (med > 0 && a > 2.2 * med) {
+          reasons.push(`oversized (${(a / med).toFixed(1)}× median)`);
+          rank += 2 + Math.min(3, a / med - 2.2);
+        } else if (med > 0 && a < 0.25 * med) {
+          reasons.push(`tiny (${(a / med).toFixed(2)}× median)`);
+          rank += 1.5;
+        }
+        if (reasons.length) found.push({id: d.id, reason: reasons.join(', '), det: d, rank});
+      }
+      found.sort((a, b) => b.rank - a.rank);
+      suspects = found;
+      if (suspectIdx >= suspects.length) suspectIdx = Math.max(0, suspects.length - 1);
+    }
+
+    function filterDroppedIds() {
+      if (!keepOpen || (minScore <= 0 && minArea <= 0)) return [];
+      const out = [];
+      for (const d of runDetections) {
+        const failScore = hasScores && minScore > 0 && d.score !== null && d.score !== undefined && d.score < minScore;
+        const failArea = minArea > 0 && detArea(d) < minArea;
+        if (failScore || failArea) out.push(d.id);
+      }
+      return out;
+    }
+
+    function filterDroppedSet() {
+      return new Set(filterDroppedIds());
+    }
+
+    function activeSuspectId() {
+      if (!suspectsOpen || !suspects.length) return null;
+      return suspects[suspectIdx] ? suspects[suspectIdx].id : null;
+    }
+
+    function focusActiveSuspect() {
+      const id = activeSuspectId();
+      if (!id || !map) return;
+      const entry = outlines.get(id);
+      const layer = entry && (entry.layer || entry);
+      if (layer && layer.getBounds) {
+        autoFit = false;
+        map.fitBounds(layer.getBounds().pad(1.5), {maxZoom: Z + 1, animate: false});
+      }
+    }
+
+    function clearWandPreview() {
+      wandPreview = null;
+      if (layers && layers.wand) layers.wand.clearLayers();
+      renderWandBar();
+    }
+
+    function setWandMode(on) {
+      wandMode = !!on;
+      if (!wandMode) clearWandPreview();
+      if (map) map.getContainer().classList.toggle('wand-mode', wandMode);
+      const btn = $('#w-me-wand');
+      if (btn) btn.classList.toggle('active', wandMode);
+      updateLegend(shownRun());
+      renderWandBar();
+    }
+
+    function renderWandBar() {
+      const panel = $('#w-wand-panel');
+      if (!panel) return;
+      panel.hidden = !wandMode && !wandPreview;
+      if (panel.hidden) return;
+      const sum = $('#w-wand-summary');
+      const acc = $('#w-wand-accept');
+      const can = $('#w-wand-cancel');
+      if (wandPreview) {
+        const areaStr = wandPreview.area_m2 !== undefined ? `${fmt(wandPreview.area_m2, 1)} m²`
+          : `${Math.round(wandPreview.area_px || 0)} px²`;
+        sum.replaceChildren('Wand preview ', el('b', {text: wandPreview.preview_id}), ` · ${areaStr} at ${px(wandPreview.point_px)}`);
+        acc.disabled = busy;
+        acc.hidden = false;
+        can.textContent = 'Discard';
+      } else {
+        sum.textContent = 'Wand mode active: click any missed object on the map to preview its outline.';
+        acc.hidden = true;
+        can.textContent = 'Exit wand';
+      }
+    }
+
+    function renderKeepPanel() {
+      const panel = $('#w-keep-panel');
+      if (!panel) return;
+      panel.hidden = !keepOpen;
+      const btn = $('#w-me-filter-toggle');
+      if (btn) btn.classList.toggle('active', keepOpen);
+      if (!keepOpen) return;
+      const scoreWrap = $('#w-keep-score-wrap');
+      if (scoreWrap) scoreWrap.hidden = !hasScores;
+      const scoreInp = $('#w-keep-score');
+      const areaInp = $('#w-keep-area');
+      if (scoreInp) scoreInp.value = String(minScore);
+      if (areaInp) {
+        areaInp.max = String(areaMax);
+        areaInp.step = String(areaMax > 50 ? 1 : 0.1);
+        areaInp.value = String(minArea);
+      }
+      const scoreVal = $('#w-keep-score-val');
+      if (scoreVal) scoreVal.textContent = fmt(minScore, 2);
+      const areaVal = $('#w-keep-area-val');
+      if (areaVal) areaVal.textContent = `${minArea > 0 ? (areaMax > 50 ? Math.round(minArea) : fmt(minArea, 1)) : 0} ${areaUnit}`;
+      const dropped = filterDroppedIds();
+      const kept = runDetections.length - dropped.length;
+      const sum = $('#w-keep-summary');
+      if (sum) sum.replaceChildren('Keeping ', el('b', {text: `${kept} / ${runDetections.length}`}), ` (drop ${dropped.length})`);
+      const applyBtn = $('#w-keep-apply');
+      if (applyBtn) {
+        applyBtn.disabled = busy || dropped.length === 0;
+        applyBtn.textContent = dropped.length ? `Apply filter (−${dropped.length})` : 'Apply filter';
+      }
+    }
+
+    function renderSuspectsPanel() {
+      const panel = $('#w-suspects-panel');
+      const toggle = $('#w-me-suspects-toggle');
+      if (toggle) {
+        toggle.classList.toggle('active', suspectsOpen);
+        toggle.textContent = suspects.length ? `Suspects (${suspects.length})` : 'Suspects (0)';
+        toggle.disabled = runDetections.length === 0;
+      }
+      if (!panel) return;
+      panel.hidden = !suspectsOpen;
+      if (!suspectsOpen) return;
+      const sum = $('#w-sus-summary');
+      const okBtn = $('#w-sus-ok'), delBtn = $('#w-sus-delete'), prevBtn = $('#w-sus-prev'), nextBtn = $('#w-sus-next');
+      if (!suspects.length) {
+        sum.textContent = 'No oversized, tiny, or low-score suspects remaining.';
+        okBtn.disabled = delBtn.disabled = prevBtn.disabled = nextBtn.disabled = true;
+        return;
+      }
+      const cur = suspects[suspectIdx];
+      sum.replaceChildren(el('b', {text: `${suspectIdx + 1} / ${suspects.length}`}), ` · ${cur.id} · ${cur.reason}`);
+      okBtn.disabled = delBtn.disabled = busy;
+      prevBtn.disabled = nextBtn.disabled = suspects.length <= 1;
+    }
+
+    function updateBar() {
+      const bar = $('#w-microbar');
+      if (!bar) return;
+      const hasRun = !!shownRun();
+      bar.hidden = !hasRun;
+      if (!hasRun) return;
+      const delBtn = $('#w-me-delete');
+      if (delBtn) {
+        delBtn.disabled = busy || draft.dets.length === 0;
+        delBtn.textContent = draft.dets.length ? `Delete (${draft.dets.length})` : 'Delete';
+      }
+      const undoBtn = $('#w-me-undo');
+      const edits = pendingState ? (pendingState.edits || 0) : 0;
+      if (undoBtn) {
+        undoBtn.disabled = busy || edits === 0;
+        undoBtn.textContent = edits ? `Undo (${edits})` : 'Undo';
+      }
+      const badge = $('#w-me-badge');
+      if (badge) {
+        badge.hidden = edits === 0;
+        badge.textContent = `${plural(edits, 'pending edit')} · 0 tokens`;
+      }
+      renderSuspectsPanel();
+      renderKeepPanel();
+      renderWandBar();
+    }
+
+    async function doDelete(ids, note = '') {
+      if (busy || !ids || !ids.length) return;
+      busy = true;
+      updateBar();
+      const t0 = performance.now();
+      try {
+        const run = shownRun();
+        const res = await rpc('delete', {ids, run: run ? run.run : undefined, note});
+        const ms = Math.round(performance.now() - t0);
+        const gone = new Set(res.deleted || ids);
+        for (const id of gone) {
+          const entry = outlines.get(id);
+          const layer = entry && (entry.layer || entry);
+          if (layer) { layers.runs.removeLayer(layer); outlines.delete(id); outlineMeta.delete(id); }
+        }
+        runDetections = runDetections.filter((d) => !gone.has(d.id));
+        draft.dets = draft.dets.filter((id) => !gone.has(id));
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (res.pending) W.picked = res.pending;
+        if (W.state) {
+          W.state.pending = pendingState;
+          if (run) {
+            run.count = res.count;
+            if (res.pending) run.run = res.pending;
+          }
+          runKey = `${res.pending || (run && run.run)}|pending|${res.count}|${(run && run.tiles_done) || 0}|${res.edits}`;
+        }
+        computeSuspects();
+        styleMarked();
+        renderDraft();
+        renderMarks();
+        updateLegend(shownRun());
+        if (W.state) renderRun(shownRun());
+        if (suspectsOpen) focusActiveSuspect();
+        status(`Deleted ${gone.size} in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`deleted ${gone.size} object(s)`);
+      } catch (e) {
+        status(`Delete failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    async function doUndo() {
+      if (busy) return;
+      busy = true;
+      updateBar();
+      const t0 = performance.now();
+      try {
+        const res = await rpc('undo', {n: 1});
+        const ms = Math.round(performance.now() - t0);
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (W.state) W.state.pending = pendingState;
+        runKey = '';
+        W.state = await fetchJSON(`${BASE}/agent/${enc(W.sid)}/state`);
+        render();
+        status(`Undid last edit in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`undid last edit (${res.count} objects now)`);
+      } catch (e) {
+        status(`Undo failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    async function previewWand(x, y) {
+      if (busy) return;
+      busy = true;
+      renderWandBar();
+      status('Running wand preview…');
+      const t0 = performance.now();
+      try {
+        const res = await rpc('wand-preview', {x, y});
+        const ms = Math.round(performance.now() - t0);
+        wandPreview = res;
+        layers.wand.clearLayers();
+        const opts = {color: CYAN, weight: 3, dashArray: '6 4', fillColor: CYAN, fillOpacity: 0.25, interactive: false};
+        if (res.outline) L.polygon(rings(res.outline), opts).addTo(layers.wand);
+        else if (res.box) L.rectangle(boxBounds(res.box), opts).addTo(layers.wand);
+        status(`Wand preview ready in ${ms} ms (0 LLM tokens).`);
+      } catch (e) {
+        status(`Wand preview failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        renderWandBar();
+      }
+    }
+
+    async function acceptWand() {
+      if (busy || !wandPreview) return;
+      busy = true;
+      renderWandBar();
+      const t0 = performance.now();
+      try {
+        const run = shownRun();
+        const res = await rpc('wand-accept', {previewId: wandPreview.preview_id, run: run ? run.run : undefined});
+        const ms = Math.round(performance.now() - t0);
+        const det = res.added;
+        if (det) {
+          runDetections.push(det);
+          addOutlineLayer(det);
+        }
+        pendingState = {run: res.pending, base: res.on, edits: res.edits, user_edits: res.user_edits, count: res.count};
+        if (res.pending) W.picked = res.pending;
+        if (W.state) {
+          W.state.pending = pendingState;
+          if (run) {
+            run.count = res.count;
+            if (res.pending) run.run = res.pending;
+          }
+          runKey = `${res.pending || (run && run.run)}|pending|${res.count}|${(run && run.tiles_done) || 0}|${res.edits}`;
+        }
+        clearWandPreview();
+        computeSuspects();
+        styleMarked();
+        updateLegend(shownRun());
+        if (W.state) renderRun(shownRun());
+        status(`Added ${det ? det.id : 'object'} via wand in ${ms} ms (0 LLM tokens).`);
+        notifyPendingContext(`added ${det ? det.id : '1 object'} via wand`);
+      } catch (e) {
+        status(`Wand accept failed: ${e.message}`, true);
+      } finally {
+        busy = false;
+        updateBar();
+      }
+    }
+
+    function onDetectionsLoaded(run, dets) {
+      hasScores = dets.some((d) => d.score !== null && d.score !== undefined);
+      const hasM2 = dets.some((d) => d.area_m2 !== null && d.area_m2 !== undefined);
+      areaUnit = hasM2 ? 'm²' : 'px²';
+      const areas = dets.map(detArea).filter((a) => a > 0).sort((a, b) => a - b);
+      areaMax = areas.length ? Math.max(1, Math.ceil(areas[Math.min(areas.length - 1, Math.floor(areas.length * 0.95))])) : 100;
+      if (minArea > areaMax) minArea = 0;
+      computeSuspects();
+      updateBar();
+    }
+
+    function syncState(state) {
+      pendingState = (state && state.pending) || null;
+      updateBar();
+    }
+
+    return {
+      get wandMode() { return wandMode; },
+      filterDroppedSet,
+      activeSuspectId,
+      onDetectionsLoaded,
+      syncState,
+      updateBar,
+      setWandMode,
+      previewWand,
+      acceptWand,
+      cancelWand() { if (wandPreview) clearWandPreview(); else setWandMode(false); },
+      deleteSelected() { doDelete([...draft.dets], 'card delete'); },
+      undo: doUndo,
+      toggleKeep() {
+        keepOpen = !keepOpen;
+        if (!keepOpen) { minScore = 0; minArea = 0; }
+        styleMarked();
+        renderKeepPanel();
+      },
+      setMinScore(v) { minScore = Number(v) || 0; styleMarked(); renderKeepPanel(); },
+      setMinArea(v) { minArea = Number(v) || 0; styleMarked(); renderKeepPanel(); },
+      resetKeep() { minScore = 0; minArea = 0; styleMarked(); renderKeepPanel(); },
+      async applyKeep() {
+        const ids = filterDroppedIds();
+        if (!ids.length) return;
+        const note = `keep filter${minScore > 0 ? ` score>=${fmt(minScore, 2)}` : ''}${minArea > 0 ? ` area>=${minArea}${areaUnit}` : ''}`;
+        await doDelete(ids, note);
+        minScore = 0;
+        minArea = 0;
+        styleMarked();
+        renderKeepPanel();
+      },
+      toggleSuspects() {
+        suspectsOpen = !suspectsOpen;
+        computeSuspects();
+        styleMarked();
+        renderSuspectsPanel();
+        if (suspectsOpen) focusActiveSuspect();
+      },
+      suspectOk() {
+        const id = activeSuspectId();
+        if (!id) return;
+        dismissedSuspects.add(id);
+        computeSuspects();
+        styleMarked();
+        renderSuspectsPanel();
+        if (suspectsOpen) focusActiveSuspect();
+      },
+      async suspectDelete() {
+        const id = activeSuspectId();
+        if (!id) return;
+        await doDelete([id], 'suspect delete');
+      },
+      suspectStep(delta) {
+        if (!suspects.length) return;
+        suspectIdx = (suspectIdx + delta + suspects.length) % suspects.length;
+        styleMarked();
+        renderSuspectsPanel();
+        focusActiveSuspect();
+      },
+    };
+  })();
   //
   // Without a source, add-image answers an upload link: the card PUTs the file the user picks or drops to it (CORS lets
   // the sandbox, as on the link's own page), shows the progress, and then hands the chat a message saying what came in
@@ -915,6 +1855,214 @@
       } catch (_) {
         say(`${got} Tell the agent in the chat.`, 'ok');
       }
+    }
+
+    return {show};
+  })();
+
+  // --- import-layer: inline drag-and-drop vector layer uploader (.geojson / .gpkg / zipped .shp) ---
+
+  const layerIntake = (() => {
+    const LAYER_ACCEPT = '.geojson,.json,.gpkg,.zip,application/geo+json,application/json,application/geopackage+sqlite3,application/zip';
+    const LAYER_EXT = /\.(?:geojson|json|gpkg|zip)$/i;
+    let built = false, sid = null, handle = null, token = null, uploadUrl = null, maxBytes = 64 * (1 << 20);
+    let busy = false, finished = false, checked = false;
+    const fmtBytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20
+      ? `${Math.round(n / (1 << 20))} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+    function say(text, kind = '') {
+      const line = $('#u-status');
+      if (!line) return;
+      line.textContent = text;
+      line.className = `w-status ${kind}`;
+    }
+
+    function build() {
+      if (built) return;
+      built = true;
+      const drop = el('label', {class: 'u-drop', id: 'u-drop', hidden: true},
+        el('input', {type: 'file', id: 'u-file', accept: LAYER_ACCEPT,
+                     onchange: (e) => send(e.target.files[0])}),
+        el('span', {text: 'Drop a .geojson, .gpkg, or zipped .shp here, or'}),
+        el('span', {class: 'w-button primary', text: 'Choose a file'}));
+      for (const type of ['dragenter', 'dragover']) {
+        drop.addEventListener(type, (e) => { e.preventDefault(); drop.classList.add('over'); });
+      }
+      drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+      document.addEventListener('dragover', (e) => e.preventDefault());
+      document.addEventListener('drop', (e) => {
+        e.preventDefault();
+        drop.classList.remove('over');
+        if (token && e.dataTransfer && e.dataTransfer.files.length) send(e.dataTransfer.files[0]);
+      });
+      $('#app').replaceChildren(el('div', {class: 'w'},
+        el('div', {class: 'w-head'},
+          el('span', {class: 'w-title', text: 'Import a vector layer'}),
+          el('span', {class: 'w-pill', id: 'l-session', hidden: true}),
+          el('span', {class: 'w-sub', id: 'u-sub'})),
+        drop,
+        el('div', {class: 'w-progress', id: 'u-progress', hidden: true},
+          el('div', {class: 'w-bar'}, el('div', {class: 'w-fill', id: 'u-fill'})), el('span', {id: 'u-pct'})),
+        el('div', {class: 'l-summary', id: 'l-summary', hidden: true}),
+        el('div', {class: 'w-status', id: 'u-status', text: 'Waiting for the agent…'})));
+    }
+
+    function renderSummary(info) {
+      const box = $('#l-summary');
+      if (!box) return;
+      const imp = info.imported || {};
+      const run = info.run || 'r1';
+      const count = info.count ?? imp.kept ?? 0;
+      const repaired = info.repaired ?? imp.repaired ?? 0;
+      const classes = info.classes || imp.classes || null;
+      const metaParts = [
+        imp.name || null,
+        imp.format ? String(imp.format).toUpperCase() : null,
+        imp.crs || null,
+      ].filter(Boolean);
+      const badges = [
+        el('span', {class: 'w-pill done', text: run}),
+        el('span', {class: 'w-pill', text: plural(count, 'object')}),
+      ];
+      if (repaired > 0) {
+        badges.push(el('span', {class: 'w-pill partial', text: `${repaired} repaired`}));
+      }
+      if (imp.outside > 0) {
+        badges.push(el('span', {class: 'w-pill', text: `${imp.outside} outside image`}));
+      }
+      const rows = [
+        el('div', {class: 'l-row'}, ...badges),
+        metaParts.length ? el('div', {class: 'w-sub', text: metaParts.join(' · ')}) : null,
+      ];
+      if (classes && typeof classes === 'object' && Object.keys(classes).length) {
+        const classText = Object.entries(classes).map(([k, v]) => `${k} (${v})`).join(', ');
+        rows.push(el('div', {class: 'l-classes', text: `Classes: ${classText}`}));
+      }
+      box.replaceChildren(...rows.filter(Boolean));
+      box.hidden = false;
+    }
+
+    function readyMessage(info, fileName) {
+      const imp = info.imported || {};
+      const run = info.run || 'r1';
+      const count = info.count ?? imp.kept ?? 0;
+      const repaired = info.repaired ?? imp.repaired ?? 0;
+      const classes = info.classes || imp.classes || null;
+      const parts = [`I imported ${fileName || imp.name || 'the layer'} into session ${handle || sid || ''} as ${run} (${plural(count, 'object')}`];
+      if (imp.format) parts[0] += `, ${imp.format}`;
+      if (repaired > 0) parts[0] += `, ${repaired} repaired`;
+      parts[0] += ').';
+      if (classes && typeof classes === 'object' && Object.keys(classes).length) {
+        parts.push(`Classes: ${Object.entries(classes).map(([k, v]) => `${k}: ${v}`).join(', ')}.`);
+      }
+      parts.push(`Ready to polish ${run}.`);
+      return parts.join(' ');
+    }
+
+    async function finishImport(info, fileName) {
+      finished = true;
+      $('#u-drop').hidden = true;
+      $('#u-progress').hidden = true;
+      renderSummary(info);
+      const run = info.run || 'r1';
+      const count = info.count ?? 0;
+      const got = `Imported as ${run} (${plural(count, 'object')}).`;
+      if (!fileName) { say(got, 'ok'); return; }
+      const text = readyMessage(info, fileName);
+      try {
+        await host.request('ui/update-model-context', {content: [{type: 'text', text}]});
+      } catch (_) { /* host may not support model context updates */ }
+      try {
+        const r = await host.request('ui/message', {role: 'user', content: [{type: 'text', text}]});
+        if (r && r.isError) throw new Error('refused');
+        say(`${got} ${/claude/i.test((W.hostInfo || {}).name || '') ? 'The message is in the chat box: press Send.'
+          : 'The agent has been told.'}`, 'ok');
+      } catch (_) {
+        say(`${got} Tell the agent in the chat that ${run} is ready.`, 'ok');
+      }
+    }
+
+    async function show() {
+      build();
+      const d = W.data, s = W.shown || {};
+      if (!d) return;
+      if (d.error) { say(`The tool failed: ${d.error}`, 'error'); return; }
+      sid = s.sid || sidOf() || null;
+      handle = s.handle || d.sid || null;
+      if (handle) {
+        const pill = $('#l-session');
+        pill.textContent = handle;
+        pill.hidden = false;
+      }
+      token = s.upload || d.upload || null;
+      if (!token) {
+        // Immediate import (processing/url/file/content)
+        if (d.run) {
+          renderSummary(d);
+          say(`Imported as ${d.run} (${plural(d.count ?? 0, 'object')}).`, 'ok');
+        } else {
+          say('Layer import ready.', 'ok');
+        }
+        return;
+      }
+      uploadUrl = s.upload_url || d.upload_url || (sid ? `${BASE}/agent/${enc(sid)}/layers/upload/${enc(token)}` : null);
+      maxBytes = s.max_bytes || (d.limits && d.limits.max_file_bytes) || 64 * (1 << 20);
+      $('#u-sub').textContent = `GeoJSON, GeoPackage, or zipped Shapefile · up to ${fmtBytes(maxBytes)}`;
+      if (checked) return;
+      checked = true;
+      let status = d;
+      if (uploadUrl) {
+        try { status = await fetchJSON(`${uploadUrl}/status`); } catch (_) { /* use initial result */ }
+      }
+      if (status.state === 'ready' && status.run) { finishImport(status, null); return; }
+      if (status.state === 'expired') { say('This upload link has expired; ask the agent for a new one.', 'error'); return; }
+      $('#u-drop').hidden = false;
+      const hints = [];
+      if (s.classes && s.classes.length) hints.push(`keeping classes: ${s.classes.join(', ')}`);
+      if (s.label) hints.push(`default label: ${s.label}`);
+      say(status.state === 'failed' ? `${status.error || 'Import failed.'} Drop another file to try again.`
+        : hints.length ? `Ready (${hints.join('; ')}).` : 'Drop a layer file or click Choose a file.');
+    }
+
+    function send(file) {
+      if (busy || finished || !file || !token || !uploadUrl) return;
+      if (!LAYER_EXT.test(file.name)) {
+        say(`${file.name} is not a supported layer file (.geojson, .gpkg, or zipped .shp).`, 'error');
+        return;
+      }
+      if (maxBytes && file.size > maxBytes) {
+        say(`${file.name} is ${fmtBytes(file.size)}; the limit is ${fmtBytes(maxBytes)}.`, 'error');
+        return;
+      }
+      busy = true;
+      $('#u-drop').hidden = true;
+      $('#l-summary').hidden = true;
+      $('#u-progress').hidden = false;
+      $('#u-fill').style.width = '0%';
+      $('#u-pct').textContent = '0%';
+      say(`Uploading ${file.name} (${fmtBytes(file.size)})…`);
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', `${uploadUrl}?name=${enc(file.name)}`);
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        const pct = Math.round(100 * e.loaded / e.total);
+        $('#u-fill').style.width = `${pct}%`;
+        $('#u-pct').textContent = e.loaded === e.total ? 'importing…' : `${pct}%`;
+      };
+      const failed = (text) => {
+        busy = false;
+        $('#u-progress').hidden = true;
+        $('#u-drop').hidden = false;
+        say(text, 'error');
+      };
+      xhr.onload = () => {
+        let body = {};
+        try { body = JSON.parse(xhr.responseText); } catch (_) { /* not JSON */ }
+        if (xhr.status === 201 && body.state === 'ready') { finishImport(body, file.name); return; }
+        failed(body.detail || body.error || `The import failed (HTTP ${xhr.status}).`);
+      };
+      xhr.onerror = () => failed('The upload failed: no answer from the server.');
+      xhr.send(file);
     }
 
     return {show};
@@ -1559,6 +2707,11 @@
       const note = (m.comment || 'feedback').slice(0, 48);
       return `◎ ${head}: ${note}`;
     }
+    if (m.kind === 'region') {
+      const b = (m.box_px || []).map(Math.round).join(', ');
+      const note = (m.comment || 'region').slice(0, 44);
+      return `▢ [${b}]: ${note}`;
+    }
     const pts = m.points_px || (m.point_px ? [m.point_px] : []);
     const where = pts.length <= 2 ? pts.map(px).join(', ') : `${px(pts[0])} +${pts.length - 1}`;
     return `+ ${where}${m.comment ? `: ${m.comment.slice(0, 40)}` : ''}`;
@@ -1568,11 +2721,12 @@
     const list = marks().slice(-MAX_MARKS_SHOWN);
     $('#w-mark-list').replaceChildren(...list.map((m) => el('span', {class: `w-mark ${m.kind}`, title: m.comment || null},
       markChipText(m),
+      m.scope ? el('span', {class: `w-scope-badge ${m.scope}`, text: m.scope === 'pattern' ? 'pattern' : 'local'}) : null,
       el('span', {class: `w-mark-state${m.seen ? ' seen' : ''}`,
                   text: m.seen ? '✓ agent has it' : W.sent.has(m.id) ? 'sent' : 'new'}),
       m.seen ? null : el('button', {title: 'Take back', text: '×', onclick: () => removeMark(m.id)}))));
     const unsent = pending().filter((m) => !W.sent.has(m.id)).length;
-    const draftCount = (draft.dets.length ? 1 : 0) + (draft.points.length ? 1 : 0);
+    const draftCount = (draft.dets.length ? 1 : 0) + (draft.points.length ? 1 : 0) + (draft.region ? 1 : 0);
     const total = unsent + draftCount;
     const send = $('#w-send');
     send.disabled = !total;
@@ -1628,7 +2782,9 @@
     $('#w-fold-sum').textContent = W.folded ? foldSummary(run) : '';
     if (W.folded) { updateContext(); return; }
     ensureMap(s.image_info);
+    renderQaBar(run);
     renderRun(run);
+    micro.syncState(s);
     renderFinished(run);
     renderMarks();
     if (map) {
@@ -1718,19 +2874,99 @@
                         title: 'The image page with this run’s query',
                         onclick: () => { const r = shownRun(); const url = r ? r.open_in_demo : W.state && W.state.open_in_demo; if (url) openLink(url); }}),
           el('button', {class: 'w-button', id: 'w-full', text: 'Full screen', hidden: true, onclick: toggleFullscreen}))),
+      el('div', {class: 'w-qa', id: 'w-qa', hidden: true},
+        el('select', {class: 'w-select', id: 'w-run-select', 'aria-label': 'Run', title: 'Switch run',
+                      onchange: (e) => { W.picked = e.target.value; render(); }}),
+        el('select', {class: 'w-select', id: 'w-color-by', 'aria-label': 'Color by', title: 'Color outlines by',
+                      onchange: (e) => {
+                        qa.colorBy = e.target.value;
+                        styleMarked();
+                        updateLegend();
+                      }},
+          el('option', {value: 'status', text: 'Color: Status (diff)'}),
+          el('option', {value: 'class', text: 'Color: Class'}),
+          el('option', {value: 'confidence', text: 'Color: Confidence'}),
+          el('option', {value: 'area', text: 'Color: Area'})),
+        el('span', {class: 'w-qa-spacer'}),
+        el('button', {type: 'button', class: 'w-button active', id: 'w-toggle-removed', hidden: true,
+                      'aria-pressed': 'true', title: 'Toggle removed polygons from parent run',
+                      onclick: () => {
+                        qa.showRemoved = !qa.showRemoved;
+                        syncLayerVisibility();
+                        updateQaButtons();
+                      }}, 'Hide removed'),
+        el('button', {type: 'button', class: 'w-button active', id: 'w-toggle-outlines', 'aria-pressed': 'true',
+                      title: 'Hide or show outlines (press or hold Space to peek at raw imagery)',
+                      onclick: () => setOutlinesVisible(!qa.outlinesVisible)},
+          'Outlines', el('span', {class: 'w-kbd', text: 'Space'}))),
       el('div', {class: 'w-map-wrap'},
         el('div', {class: 'w-map', id: 'w-map'}),
+        el('div', {class: 'w-map-tools'},
+          el('button', {type: 'button', class: 'w-map-btn', id: 'w-region-btn', 'aria-pressed': 'false',
+                        title: 'Drag a rectangle on the map to attach a region note (Esc to cancel)',
+                        text: '▢ Region box', onclick: () => setRegionMode(!regionMode)})),
         el('div', {class: 'w-message', id: 'w-message', text: 'Waiting for the session…'}),
+        el('div', {class: 'w-tooltip', id: 'w-tooltip', hidden: true}),
         el('div', {class: 'w-legend', id: 'w-legend', hidden: true})),
       el('div', {class: 'w-run', id: 'w-run'}),
+      el('div', {class: 'w-microbar', id: 'w-microbar', hidden: true},
+        el('button', {type: 'button', class: 'w-button danger', id: 'w-me-delete', text: 'Delete', disabled: true,
+                      title: 'Instantly delete selected outlines (0 LLM tokens)', onclick: () => micro.deleteSelected()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-wand', text: 'Wand +',
+                      title: 'Click a missed object on the map to outline & add directly',
+                      onclick: () => micro.setWandMode(!micro.wandMode)}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-undo', text: 'Undo', disabled: true,
+                      title: 'Instantly undo last edit batch', onclick: () => micro.undo()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-filter-toggle', text: 'Keep filter',
+                      title: 'Live min-score & min-area filter sliders', onclick: () => micro.toggleKeep()}),
+        el('button', {type: 'button', class: 'w-button', id: 'w-me-suspects-toggle', text: 'Suspects (0)',
+                      title: 'Step through oversized, tiny, or low-score outlines', onclick: () => micro.toggleSuspects()}),
+        el('span', {class: 'w-me-badge', id: 'w-me-badge', hidden: true})),
+      el('div', {class: 'w-me-panel', id: 'w-wand-panel', hidden: true},
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-wand-summary'}),
+          el('button', {type: 'button', class: 'w-button ok', id: 'w-wand-accept', text: 'Accept', hidden: true,
+                        onclick: () => micro.acceptWand()}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-wand-cancel', text: 'Exit wand',
+                        onclick: () => micro.cancelWand()}))),
+      el('div', {class: 'w-me-panel', id: 'w-keep-panel', hidden: true},
+        el('div', {class: 'w-keep-grid'},
+          el('div', {class: 'w-keep-field', id: 'w-keep-score-wrap'},
+            el('label', {for: 'w-keep-score', text: 'Min score'}),
+            el('input', {type: 'range', id: 'w-keep-score', min: '0', max: '0.95', step: '0.01', value: '0',
+                         oninput: (e) => micro.setMinScore(e.target.value)}),
+            el('span', {class: 'w-keep-val', id: 'w-keep-score-val', text: '0.00'})),
+          el('div', {class: 'w-keep-field'},
+            el('label', {for: 'w-keep-area', text: 'Min area'}),
+            el('input', {type: 'range', id: 'w-keep-area', min: '0', max: '100', step: '1', value: '0',
+                         oninput: (e) => micro.setMinArea(e.target.value)}),
+            el('span', {class: 'w-keep-val', id: 'w-keep-area-val', text: '0 px²'}))),
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-keep-summary'}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-keep-reset', text: 'Reset',
+                        onclick: () => micro.resetKeep()}),
+          el('button', {type: 'button', class: 'w-button primary', id: 'w-keep-apply', text: 'Apply filter',
+                        disabled: true, onclick: () => micro.applyKeep()}))),
+      el('div', {class: 'w-me-panel', id: 'w-suspects-panel', hidden: true},
+        el('div', {class: 'w-me-row'},
+          el('span', {class: 'w-me-summary', id: 'w-sus-summary'}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-sus-prev', text: '←',
+                        onclick: () => micro.suspectStep(-1)}),
+          el('button', {type: 'button', class: 'w-button ok', id: 'w-sus-ok', text: 'OK',
+                        onclick: () => micro.suspectOk()}),
+          el('button', {type: 'button', class: 'w-button danger', id: 'w-sus-delete', text: 'Delete',
+                        onclick: () => micro.suspectDelete()}),
+          el('button', {type: 'button', class: 'w-button', id: 'w-sus-next', text: 'Next →',
+                        onclick: () => micro.suspectStep(1)}))),
       el('div', {class: 'w-finished', id: 'w-finished', hidden: true}),
       el('div', {class: 'w-marks'},
-        el('p', {class: 'w-hint', text: 'Click objects to multi-select or click the map to mark points, add feedback, '
-          + 'and press Send (or the agent receives queued feedback on its next step).'}),
+        el('p', {class: 'w-hint', text: 'Click or Shift-drag objects to multi-select, click the map for points, '
+          + 'or draw a Region box. Choose Fix only here vs. Pattern across image, then press Send.'}),
         el('div', {class: 'w-draft', id: 'w-draft', hidden: true},
           el('div', {class: 'w-draft-head'},
             el('span', {class: 'w-draft-summary', id: 'w-draft-summary'}),
             el('button', {type: 'button', class: 'w-button', text: 'Clear', onclick: clearDraft})),
+          el('div', {class: 'w-scope-toggle', id: 'w-draft-scope', role: 'group', 'aria-label': 'Feedback scope'}),
           el('div', {class: 'w-chips', id: 'w-draft-chips'}),
           el('form', {class: 'w-draft-form', onsubmit: (e) => { e.preventDefault(); submitDraft(); }},
             el('input', {type: 'text', class: 'w-feedback-input', id: 'w-feedback-text', maxlength: '500'}),
@@ -1772,6 +3008,34 @@
       message(`This card shows a session of ${BRAND}; open it from a chat.`);
     }
   }
+
+  // Hold or press Space to peek at raw imagery underneath (ignored when typing in inputs/selects).
+  let spaceDownAt = 0, spacePrevVisible = true;
+  const isEditable = (el) => !!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !map || W.folded || isEditable(e.target)) return;
+    e.preventDefault();
+    if (e.repeat || spaceDownAt) return;
+    spaceDownAt = Date.now();
+    spacePrevVisible = qa.outlinesVisible;
+    if (qa.outlinesVisible) setOutlinesVisible(false);
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.code !== 'Space' || !spaceDownAt) return;
+    e.preventDefault();
+    const heldMs = Date.now() - spaceDownAt;
+    spaceDownAt = 0;
+    if (heldMs >= 220) {
+      setOutlinesVisible(spacePrevVisible);
+    } else {
+      setOutlinesVisible(!spacePrevVisible);
+    }
+  });
+  window.addEventListener('blur', () => {
+    if (!spaceDownAt) return;
+    spaceDownAt = 0;
+    setOutlinesVisible(spacePrevVisible);
+  });
 
   start();
 })();

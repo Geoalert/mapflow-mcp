@@ -30,7 +30,9 @@ export const TOOLSET = "mapflow-mcp interactive-v2";
 
 const authorization = (credentials: ApiCredentials) =>
 	typeof credentials === "string"
-		? `Basic ${credentials}`
+		? credentials.startsWith("Bearer ") || credentials.startsWith("Basic ")
+			? credentials
+			: `Basic ${credentials}`
 		: `Bearer ${credentials.token}`;
 
 /** The route's address with the call's path arguments in it, and the rest: the query of a GET, else the body. */

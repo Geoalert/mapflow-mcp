@@ -417,6 +417,31 @@ test("transform accepts enrichment and Overture operations and forwards their op
 	expect(seen.filter((s) => s.url.origin === APP)).toHaveLength(5);
 });
 
+test("transform accepts snap_to_neighbors and forwards distance and unit", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "transform",
+		arguments: {
+			sid: "s4",
+			op: "snap_to_neighbors",
+			distance: 1.5,
+			unit: "m",
+		},
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls).toHaveLength(1);
+	expect(calls[0]?.body).toEqual({
+		op: "snap_to_neighbors",
+		distance: 1.5,
+		unit: "m",
+		overtureMode: "load",
+		inAoi: false,
+		iterations: 2,
+		minIou: 0.8,
+		note: "",
+	});
+});
+
 test("the joint instructions describe all four routing paths", () => {
 	const text = serverInstructions(config()) ?? "";
 	expect(text).toContain("Path 1 (Standard Processing");
@@ -625,6 +650,18 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		"ui/resourceUri": CARD_URI,
 		"openai/outputTemplate": CARD_URI,
 	});
+	expect(tools.find((t) => t.name === "import-layer")?._meta).toEqual({
+		ui: { resourceUri: CARD_URI },
+		"ui/resourceUri": CARD_URI,
+		"openai/outputTemplate": CARD_URI,
+		"openai/fileParams": ["file"],
+	});
+	expect(page.text).toContain("W.tool === 'import-layer'");
+	expect(page.text).toContain("w-qa");
+	expect(page.text).toContain("w-color-by");
+	expect(page.text).toContain("w-toggle-removed");
+	expect(page.text).toContain("w-toggle-outlines");
+	expect(page.text).toContain("w-tooltip");
 	expect(tools.find((t) => t.name === "list-mosaics")?._meta).toEqual({
 		ui: { resourceUri: CARD_URI },
 		"ui/resourceUri": CARD_URI,
@@ -640,10 +677,52 @@ test("the card: its page from the app's address, its sandbox's domains, and on l
 		)?.ui?.visibility?.includes("app"),
 	);
 	expect(cardOnly.map((t) => t.name).sort()).toEqual([
+		"card-delete",
+		"card-undo",
+		"card-wand-accept",
+		"card-wand-preview",
 		"check-area",
 		"list-images",
 		"upload-refresh",
 	]);
+	for (const tool of cardOnly) {
+		expect(
+			(tool._meta as { "openai/widgetAccessible"?: boolean })?.[
+				"openai/widgetAccessible"
+			],
+		).toBe(true);
+	}
+});
+
+test("app-only card micro-edit RPCs route to /api/agent/v2/sessions/{sid}/card/*", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "card-delete",
+		arguments: { sid: "s4", ids: ["r1.2", "r1.5"], note: "fp" },
+	});
+	await c.callTool({
+		name: "card-undo",
+		arguments: { sid: "s4", n: 1 },
+	});
+	await c.callTool({
+		name: "card-wand-preview",
+		arguments: { sid: "s4", x: 120, y: 240 },
+	});
+	await c.callTool({
+		name: "card-wand-accept",
+		arguments: { sid: "s4", previewId: "cw1" },
+	});
+	const calls = seen.filter((s) => s.url.origin === APP);
+	expect(calls.map((s) => `${s.method} ${s.url.pathname}`)).toEqual([
+		"POST /api/agent/v2/sessions/s4/card/delete",
+		"POST /api/agent/v2/sessions/s4/card/undo",
+		"POST /api/agent/v2/sessions/s4/card/wand-preview",
+		"POST /api/agent/v2/sessions/s4/card/wand-accept",
+	]);
+	expect(calls[0]?.body).toEqual({ ids: ["r1.2", "r1.5"], note: "fp" });
+	expect(calls[1]?.body).toEqual({ n: 1 });
+	expect(calls[2]?.body).toEqual({ x: 120, y: 240 });
+	expect(calls[3]?.body).toEqual({ previewId: "cw1" });
 });
 
 test("without the app: the platform's tools alone, no instructions, no card", async () => {
@@ -676,4 +755,200 @@ test("without a Fewshot model its tool and arguments are left out", async () => 
 			.map((t) => t.name)
 			.sort(),
 	).toEqual(["mapflow-models", "run-mapflow-model"]);
+});
+
+test("G3 diff view, rawBeside, changed sheet, and local reshape op forward cleanly", async () => {
+	const c = await connect();
+	await c.callTool({
+		name: "view",
+		arguments: { sid: "s4", run: "r2", diff: "r1", rawBeside: true },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/view");
+	expect(seen.at(-1)?.body).toMatchObject({
+		run: "r2",
+		diff: "r1",
+		rawBeside: true,
+	});
+
+	await c.callTool({
+		name: "sheet",
+		arguments: { sid: "s4", run: "r2", pick: "changed", other: "r1" },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/sheet");
+	expect(seen.at(-1)?.body).toMatchObject({
+		run: "r2",
+		pick: "changed",
+		other: "r1",
+	});
+
+	await c.callTool({
+		name: "review-queue",
+		arguments: { sid: "s4", by: "large", rawBeside: true },
+	});
+	expect(seen.at(-1)?.url.pathname).toBe(
+		"/api/agent/v2/sessions/s4/review-queue",
+	);
+	expect(seen.at(-1)?.body).toMatchObject({ by: "large", rawBeside: true });
+
+	await c.callTool({
+		name: "edit",
+		arguments: {
+			sid: "s4",
+			reshape: [
+				{
+					id: "r1.1",
+					op: "add",
+					box: [10, 10, 40, 40],
+					include: [[25, 25]],
+				},
+				{
+					id: "r1.2",
+					op: "erase",
+					box: [50, 50, 80, 80],
+					exclude: [[65, 65]],
+				},
+			],
+		},
+	});
+	expect(seen.at(-1)?.url.pathname).toBe("/api/agent/v2/sessions/s4/edit");
+	expect(seen.at(-1)?.body).toMatchObject({
+		reshape: [
+			{ id: "r1.1", op: "add", box: [10, 10, 40, 40], include: [[25, 25]] },
+			{ id: "r1.2", op: "erase", box: [50, 50, 80, 80], exclude: [[65, 65]] },
+		],
+	});
+});
+
+test("derive-recipe forwards options and words its next step", async () => {
+	answer = (u) =>
+		u.pathname === "/api/agent/v2/sessions/s4/derive-recipe"
+			? envelope({
+					run: "r4",
+					source_run: "r2",
+					model: "sam3",
+					publishable: true,
+					agreement: { f1: 0.91 },
+					next: {
+						step: "derive-recipe",
+						run: "r4",
+						sourceRun: "r2",
+						f1: 0.91,
+						publishable: true,
+					},
+				})
+			: undefined;
+	const c = await connect();
+	const res = await c.callTool({
+		name: "derive-recipe",
+		arguments: { sid: "s4", run: "r2", model: "sam3", maxPositives: 6 },
+	});
+	const call = seen.find((s) => s.url.origin === APP) as Seen;
+	expect(call.method).toBe("POST");
+	expect(call.url.pathname).toBe("/api/agent/v2/sessions/s4/derive-recipe");
+	expect(call.body).toMatchObject({
+		run: "r2",
+		model: "sam3",
+		maxPositives: 6,
+		maxNegatives: 8,
+		inferFilter: true,
+		replayTransforms: true,
+	});
+	const parsed = JSON.parse(text(res));
+	expect(parsed.publishable).toBe(true);
+	expect(parsed.next).toContain('finish(sid, run="r4", save="<name>")');
+});
+
+test("card page includes scoped feedback toggle, shift-drag multi-select, and region box markup", async () => {
+	const c = await connect();
+	const res = await c.readResource({ uri: CARD_URI });
+	const html = (res.contents[0] as { text?: string }).text ?? "";
+	expect(html).toContain("Fix only here");
+	expect(html).toContain("Pattern across image");
+	expect(html).toContain("w-draft-scope");
+	expect(html).toContain("w-region-btn");
+	expect(html).toContain("Region box");
+	expect(html).toContain("box_px");
+	expect(html).toContain("boxZoom: false");
+});
+
+test("import-layer opens drop-zone card with no source and forwards ChatGPT file attachment", async () => {
+	answer = (u, init) => {
+		if (u.pathname !== "/api/agent/v2/sessions/s4/layers") return undefined;
+		const body = init?.body ? JSON.parse(String(init.body)) : {};
+		if (body.file) {
+			return envelope({
+				run: "r1",
+				status: "ready",
+				count: 2,
+				next: { step: "polish-layer" },
+			});
+		}
+		return envelope(
+			{
+				upload: "tok123",
+				state: "waiting",
+				sid: "s4",
+				upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+				limits: {
+					max_file_bytes: 67108864,
+					max_features: 50000,
+					formats: ["geojson", "gpkg", "zip"],
+				},
+				next: { step: "import-layer-send" },
+			},
+			{
+				card: {
+					tool: "import-layer",
+					sid: "S123",
+					handle: "s4",
+					upload: "tok123",
+					upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+					state: "waiting",
+					max_bytes: 67108864,
+					key: "k",
+				},
+			},
+		);
+	};
+	const c = await connect();
+	const drop = await c.callTool({
+		name: "import-layer",
+		arguments: { sid: "s4" },
+	});
+	expect(drop.isError).toBeFalsy();
+	expect(JSON.parse(text(drop)).next).toContain(".geojson");
+	expect(drop._meta).toEqual({
+		"mapflow-interactive/widget": {
+			tool: "import-layer",
+			sid: "S123",
+			handle: "s4",
+			upload: "tok123",
+			upload_url: `${APP}/agent/S123/layers/upload/tok123`,
+			state: "waiting",
+			max_bytes: 67108864,
+			key: "k",
+		},
+	});
+	const attached = await c.callTool({
+		name: "import-layer",
+		arguments: {
+			sid: "s4",
+			file: {
+				download_url: "https://files.oaiusercontent.com/abc/crowns.geojson",
+				file_id: "file-abc",
+				file_name: "crowns.geojson",
+			},
+		},
+	});
+	expect(attached.isError).toBeFalsy();
+	expect(JSON.parse(text(attached)).run).toBe("r1");
+	const lastCall = seen.filter((s) => s.url.origin === APP).at(-1) as Seen;
+	expect(lastCall.body).toEqual({
+		file: {
+			download_url: "https://files.oaiusercontent.com/abc/crowns.geojson",
+			file_id: "file-abc",
+			file_name: "crowns.geojson",
+		},
+		note: "",
+	});
 });

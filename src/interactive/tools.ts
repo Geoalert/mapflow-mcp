@@ -45,6 +45,10 @@ export const ROUTES = {
 		method: "POST",
 		path: "/api/agent/v2/sessions/{sid}/compare",
 	},
+	"derive-recipe": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/derive-recipe",
+	},
 	edit: { method: "POST", path: "/api/agent/v2/sessions/{sid}/edit" },
 	export: { method: "GET", path: "/api/agent/v2/sessions/{sid}/export" },
 	finish: { method: "POST", path: "/api/agent/v2/sessions/{sid}/finish" },
@@ -98,6 +102,22 @@ export const ROUTES = {
 	"upload-refresh": {
 		method: "POST",
 		path: "/api/agent/v2/uploads/{upload}/refresh",
+	},
+	"card-delete": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/delete",
+	},
+	"card-undo": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/undo",
+	},
+	"card-wand-preview": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/wand-preview",
+	},
+	"card-wand-accept": {
+		method: "POST",
+		path: "/api/agent/v2/sessions/{sid}/card/wand-accept",
 	},
 } as const satisfies Record<string, Route>;
 
@@ -753,7 +773,7 @@ export function interactiveTools(
 			name: "transform",
 			title: "Interactive: Transform or filter a run",
 			description:
-				"Run a reusable, publishable post-processing step on a run (or selection/ids), creating normal run r<k+1> (inherits parent audit checks!). Includes op='filter' (drop by minArea/maxArea/minScore/minCompactness/inAoi), geometry cleanup (simplify, smooth, rectangles, regularize_buildings, split_necks, buffer, opening, closing, fill_holes, remove_overlaps, merge_slivers, dissolve — NEVER use dissolve/closing on countable individual objects because they merge touching shapes!), Overture masking (overture_mask), and height/class enrichment. Returns {run, count, op, changed?, gone?, delta?}.",
+				"Run a post-processing step on a run (or selection/ids), creating normal run r<k+1> (inherits parent audit checks!). Includes op='filter' (drop by minArea/maxArea/minScore/minCompactness/inAoi), geometry cleanup (simplify, smooth, rectangles, regularize_buildings, split_necks, buffer, opening, closing, fill_holes, remove_overlaps, snap_to_neighbors — aligns adjacent polygons & closes narrow gaps without merging, merge_slivers, dissolve — NEVER use dissolve/closing on countable individual objects because they merge touching shapes!), Overture masking (overture_mask), and height/class enrichment. Returns {run, count, op, changed?, gone?, vertices_before?, vertices_after?, overlaps_before?, overlaps_after?, delta?}.",
 			annotations: WRITE_SAFE,
 			route: ROUTES.transform,
 			inputSchema: {
@@ -770,6 +790,7 @@ export function interactiveTools(
 						"rectangles",
 						"convex_hull",
 						"remove_overlaps",
+						"snap_to_neighbors",
 						"merge_slivers",
 						"dissolve",
 						"split_necks",
@@ -831,7 +852,9 @@ export function interactiveTools(
 					.gte(-500)
 					.lte(500)
 					.optional()
-					.describe("buffer/opening/closing/dissolve distance in unit."),
+					.describe(
+						"buffer/opening/closing/dissolve/snap_to_neighbors distance in unit (snap_to_neighbors default: 2 px or 0.5 m).",
+					),
 				unit: z
 					.enum(["px", "m", "m2"])
 					.default("px")
@@ -880,7 +903,7 @@ export function interactiveTools(
 			name: "view",
 			title: "Interactive: View image or region",
 			description:
-				"Render the whole image (with labelled grid cells A1..Z9) or a zoomed region with a run's outlines. Keep zooms minimal (<=4 per session) to preserve context. Cell refs like 'A1:B2' auto-resolve against the last gridded view. Returns {preview, cells?, objects, run, k} + image.",
+				"Render the whole image (with labelled grid cells A1..Z9) or a zoomed region with a run's outlines. Pass diff=<earlier_run> to see unchanged (faint green), added (cyan), and removed (dashed red) with {unchanged, added, removed} counts; pass rawBeside=true for side-by-side overlay vs clean raw imagery. Keep zooms minimal (<=4 per session) to preserve context. Returns {preview, cells?, objects, run, k, diff?} + image.",
 			annotations: READ,
 			route: ROUTES.view,
 			inputSchema: {
@@ -898,13 +921,26 @@ export function interactiveTools(
 					)
 					.optional(),
 				preview: previewField(),
+				diff: z
+					.string()
+					.max(16)
+					.optional()
+					.describe(
+						"Compare run against this earlier run: unchanged faint green, added bright cyan, removed dashed red, plus {unchanged, added, removed} counts.",
+					),
+				rawBeside: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Render clean raw imagery beside the outlined view so boundaries can be verified without outline occlusion.",
+					),
 			},
 		},
 		{
 			name: "sheet",
 			title: "Interactive: Contact sheet of detections",
 			description:
-				"Show a contact sheet of crops from a run or selection: random (precision estimate), borderline (tune threshold around `at`), top/bottom (scores), largest/smallest (merged/junk), not_in (diff vs `other`), or boundary (Fewshot edges). Returns {run, pick, shown, of, items} + image.",
+				"Show a contact sheet of crops from a run or selection: random (precision estimate), borderline (tune threshold around `at`), top/bottom (scores), largest/smallest (merged/junk), not_in (diff vs `other`), changed (only added/removed/reshaped vs `other`), or boundary (Fewshot edges). Returns {run, pick, shown, of, items} + image.",
 			annotations: READ,
 			route: ROUTES.sheet,
 			inputSchema: {
@@ -921,6 +957,7 @@ export function interactiveTools(
 									"largest",
 									"smallest",
 									"not_in",
+									"changed",
 									"boundary",
 								]
 							: [
@@ -931,6 +968,7 @@ export function interactiveTools(
 									"largest",
 									"smallest",
 									"not_in",
+									"changed",
 								],
 					)
 					.default("random"),
@@ -945,7 +983,7 @@ export function interactiveTools(
 					.string()
 					.max(16)
 					.optional()
-					.describe("not_in: run to compare against."),
+					.describe("not_in/changed: run to compare against."),
 				selection: z
 					.string()
 					.max(12)
@@ -971,7 +1009,7 @@ export function interactiveTools(
 			name: "select",
 			title: "Interactive: Select a subset of objects",
 			description:
-				"Query objects meeting spatial/attribute predicates into a selection handle (sel<k>) without creating a new run. Pass sel<k> to sheet(selection), edit(delete:['sel1']), or transform(selection). Returns {selection, count, ids, next}.",
+				"Query objects meeting spatial/attribute predicates into a selection handle (sel<k>) without creating a new run, or pick diverse clean exemplars (pick=\"diverse\", n=5) to seed SAM3/Fewshot via run(add=[...]). Pass sel<k> to sheet(selection), edit(delete:['sel1']), or transform(selection). Returns {selection, count, ids, pick?, next}.",
 			annotations: READ_CURSOR,
 			route: ROUTES.select,
 			inputSchema: {
@@ -1016,6 +1054,20 @@ export function interactiveTools(
 					.optional()
 					.describe("Existing sel<k> for add/remove/intersect."),
 				ids: z.array(z.string().max(32)).optional(),
+				pick: z
+					.enum(["diverse"])
+					.optional()
+					.describe(
+						'Set to "diverse" to sample n spatially & visually diverse, median-sized, compact exemplars for run(add=[...]).',
+					),
+				n: z
+					.int()
+					.gte(1)
+					.lte(20)
+					.default(5)
+					.describe(
+						'Number of exemplars to pick when pick="diverse" (default 5).',
+					),
 				preview: previewField(),
 			},
 		},
@@ -1063,25 +1115,39 @@ export function interactiveTools(
 			name: "review-queue",
 			title: "Interactive: Inspect next review batch",
 			description:
-				"Read-only review queue: returns the next batch of largest outlines (by='large', 20/page), grid cells (by='cells'), or disagreements vs `other`. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, reviewed, of, done?, next} + image.",
+				"Read-only defect-driven review queue: returns highest-yield anomaly suspects with reason tags (by='anomalies': merges, overlaps/splits, slivers, low-score tail; returns done+clean early if none), cells ranked by likely missed-object density (by='miss_hotspots', optional `other`), largest outlines (by='large'), reading-order cells (by='cells'), or disagreements vs `other`. Pass rawBeside=true to show clean raw imagery beside each overlay for boundary checks without outline occlusion. Apply fixes in batches with `edit(...)`, then call review-queue again. Keep to <=3 rounds unless user asks for exhaustive polish. Returns {run, preview, ids?, items?, by_tag?, clean?, reviewed, of, done?, next} + image.",
 			annotations: READ_CURSOR,
 			route: ROUTES["review-queue"],
 			inputSchema: {
 				sid: sidField(),
 				run: runField(),
 				by: z
-					.enum(["large", "cells", "disagreements"])
+					.enum([
+						"anomalies",
+						"miss_hotspots",
+						"large",
+						"cells",
+						"disagreements",
+					])
 					.optional()
 					.describe(
-						"large (merged outlines), cells (missed objects), or disagreements (vs other).",
+						"anomalies (composite defect triage: merges/overlaps/slivers/low-score, early-exits when clean), miss_hotspots (cells ranked by missed-object density, optional other), large (largest outlines), cells (reading order), or disagreements (vs other).",
 					),
 				other: z
 					.string()
 					.max(16)
 					.optional()
-					.describe("disagreements: run to compare with."),
+					.describe(
+						"disagreements or miss_hotspots: second run to compare against.",
+					),
 				cell: z.int().gte(32).lte(8192).optional(),
 				restart: z.boolean().default(false),
+				rawBeside: z
+					.boolean()
+					.default(false)
+					.describe(
+						"Render clean raw imagery side-by-side beside each overlay crop/cell to inspect boundaries without outline occlusion.",
+					),
 			},
 		},
 		{
@@ -1167,9 +1233,18 @@ export function interactiveTools(
 					.array(
 						z.strictObject({
 							id: detRef,
+							op: z
+								.enum(["replace", "add", "erase"])
+								.default("replace")
+								.optional()
+								.describe(
+									"replace (default whole-object re-outline), add (local box-clipped union), or erase (local box-clipped difference) — add/erase preserve 100% of the polygon outside box.",
+								),
 							include: z.array(pointArg).optional(),
 							exclude: z.array(pointArg).optional(),
 							box: boxArg.optional(),
+							points: z.array(xyPoint).min(3).optional(),
+							smooth: z.boolean().optional(),
 						}),
 					)
 					.max(20)
@@ -1226,14 +1301,88 @@ export function interactiveTools(
 				note: z.string().max(300).default(""),
 			},
 		},
+		{
+			name: "derive-recipe",
+			title: "Interactive: Synthesize publishable recipe from polished run",
+			description:
+				"Bridge a polished/imported run (which carries non-publishable edit/import stops) into a fresh publishable Path 2B model run (SAM3 or Fewshot) by extracting diverse positive exemplars (prioritizing added misses + kept detections), negative exemplars (deleted false positives + background points), and optional publishable area filter / post-edit transforms. Returns {run, source_run, model, scale, count, publishable, recipe_steps, exemplars, agreement:{f1,precision,recall,jaccard}, next}.",
+			annotations: WRITE_SAFE,
+			_meta: CARD_META,
+			route: ROUTES["derive-recipe"],
+			inputSchema: {
+				sid: sidField(),
+				run: runField(),
+				model: z
+					.enum(["auto", "sam3", "fewshot"])
+					.default("auto")
+					.describe(
+						'Target publishable model: "auto" (prefers SAM3 for objects), "sam3", or "fewshot".',
+					),
+				texts: z
+					.array(z.string().max(80))
+					.max(10)
+					.optional()
+					.describe(
+						"Optional SAM3 text prompts (defaults to session texts or dominant detection label).",
+					),
+				scale: z
+					.union([
+						z.literal(0.25),
+						z.literal(0.5),
+						z.literal(1),
+						z.literal(2),
+						z.literal(4),
+					])
+					.optional()
+					.describe(
+						"Optional scale override (0.25, 0.5, 1, 2, 4); auto-selected from median object size if omitted.",
+					),
+				thr: z
+					.union([z.number(), z.literal("default")])
+					.optional()
+					.describe("Optional score threshold override."),
+				maxPositives: z
+					.int()
+					.gte(1)
+					.lte(20)
+					.default(8)
+					.describe("Max positive exemplars to extract (default 8)."),
+				maxNegatives: z
+					.int()
+					.gte(0)
+					.lte(20)
+					.default(8)
+					.describe(
+						"Max negative exemplars (deleted FPs + background points for Fewshot; default 8).",
+					),
+				inferFilter: z
+					.boolean()
+					.default(true)
+					.describe(
+						"Attach a conservative publishable min/max area filter when it drops unmatched size outliers.",
+					),
+				replayTransforms: z
+					.boolean()
+					.default(true)
+					.describe(
+						"Replay publishable post-edit transforms (e.g. simplify/smooth/regularize) on top of the synthesized run.",
+					),
+				overview: z
+					.boolean()
+					.default(true)
+					.describe("Return overview picture of the synthesized run."),
+				note: z.string().max(300).default(""),
+			},
+		},
 
 		// --- Finishing, Import/Export & Publishing ---
 		{
 			name: "import-layer",
 			title: "Interactive: Import layer to polish",
 			description:
-				"Import an existing Mapflow processing result (processing=<uuid>), URL, or base64 GeoJSON/GPKG/SHP into the session as a run to polish. Returns {run, count, classes?, next}.",
+				"Import a vector layer (.geojson, .gpkg, zipped .shp) into the session as a run to polish. Accepts an existing Mapflow processing (processing=<uuid>), ChatGPT file attachment (file), public url, or base64 content. Call import-layer(sid) with NO source (optional label/classes/note) to open an inline drag-and-drop upload card in chat (up to 64 MB). Returns {run, count, classes?, next} or {upload, upload_url, limits, next}.",
 			annotations: WRITE_SAFE,
+			_meta: { ...CARD_META, "openai/fileParams": ["file"] },
 			route: ROUTES["import-layer"],
 			inputSchema: {
 				sid: sidField(),
@@ -1242,6 +1391,17 @@ export function interactiveTools(
 					.max(64)
 					.optional()
 					.describe("Mapflow processing UUID."),
+				file: z
+					.strictObject({
+						download_url: z.url(),
+						file_id: z.string(),
+						file_name: z.string().optional(),
+						mime_type: z.string().optional(),
+					})
+					.optional()
+					.describe(
+						"Vector layer attachment (.geojson/.gpkg/.zip) supplied by the chat host.",
+					),
 				classes: z
 					.array(z.string().max(60))
 					.max(20)
@@ -1389,6 +1549,71 @@ export function interactiveTools(
 			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
 			route: ROUTES["upload-refresh"],
 			inputSchema: { upload: z.string().max(40) },
+		},
+		{
+			name: "card-delete",
+			title: "Interactive: Card instant delete",
+			description:
+				"Internal chat-card RPC to stage direct user deletions into shared pending edits.",
+			annotations: WRITE_DESTR,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-delete"],
+			inputSchema: {
+				sid: sidField(),
+				ids: z.array(detRef).min(1).max(2000),
+				run: runField(),
+				note: z.string().max(200).optional(),
+			},
+		},
+		{
+			name: "card-undo",
+			title: "Interactive: Card instant undo",
+			description:
+				"Internal chat-card RPC to undo the last pending edit batch.",
+			annotations: WRITE_DESTR,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-undo"],
+			inputSchema: {
+				sid: sidField(),
+				n: z.int().gte(1).lte(50).default(1),
+			},
+		},
+		{
+			name: "card-wand-preview",
+			title: "Interactive: Card wand preview",
+			description:
+				"Internal chat-card RPC to preview a magic-wand polygon at image pixel (x, y).",
+			annotations: READ,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-wand-preview"],
+			inputSchema: {
+				sid: sidField(),
+				x: z.number(),
+				y: z.number(),
+				include: z.array(xyPoint).max(16).optional(),
+				exclude: z.array(xyPoint).max(16).optional(),
+			},
+		},
+		{
+			name: "card-wand-accept",
+			title: "Interactive: Card wand accept",
+			description:
+				"Internal chat-card RPC to accept a previewed wand polygon into shared pending edits.",
+			annotations: WRITE_SAFE,
+			appOnly: true,
+			_meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+			route: ROUTES["card-wand-accept"],
+			inputSchema: {
+				sid: sidField(),
+				previewId: z.string().max(24).optional(),
+				x: z.number().optional(),
+				y: z.number().optional(),
+				run: runField(),
+				note: z.string().max(200).optional(),
+			},
 		},
 	];
 	return tools.filter(
